@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="28AE18EE-3AE8-4EAF-B0C1-A00114C8BD13" Name="HD2Call" Language="2052" Codepage="936" Version="1.3.4"
+           Manufacturer="HD2Call" UpgradeCode="2583E3D4-BA3A-41F3-851E-6911B3C7F80D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
+             Description="HD2Call 方向指令启动器" SummaryCodepage="936" Languages="2052"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <MajorUpgrade Schedule="afterInstallExecute" DowngradeErrorMessage="已经安装更新版本的 HD2Call。"/>
+    <Icon Id="MainIcon" SourceFile="build\HD2Call.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="MainIcon"/>
+    <Property Id="ARPINSTALLLOCATION" Secure="yes"/>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[APPDIR]" After="CostFinalize" Sequence="execute"/>
+    <Property Id="NET4RELEASE">
+      <RegistrySearch Id="CheckFramework" Root="HKLM" Key="SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" Name="Release" Type="raw" Win64="no"/>
+    </Property>
+    <Condition Message="请先安装 .NET Framework 4.8 或更高版本。"><![CDATA[Installed OR NET4RELEASE >= "#528040"]]></Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="APPDIR" Name="HD2Call">
+            <Component Id="ApplicationFiles" Guid="94C20535-23D7-41DC-A15A-846833381697">
+              <File Id="HD2CallExe" Source="dist\HD2Call.exe"/>
+              <Shortcut Id="StartMenuEntry" Directory="ProgramMenuFolder" Name="HD2Call"
+                        Description="HD2Call 方向指令启动器" Target="[#HD2CallExe]" WorkingDirectory="APPDIR" Icon="MainIcon"/>
+              <RegistryValue Root="HKCU" Key="Software\HD2Call" Name="InstallLocation" Type="string" Value="[APPDIR]" KeyPath="yes"/>
+              <RemoveFile Id="RunAtLogin" Directory="StartupFolder" Name="HD2Call.lnk" On="uninstall"/>
+              <RemoveFolder Id="RemoveApp" On="uninstall" Directory="APPDIR"/>
+              <RemoveFolder Id="RemoveProgramDirIfEmpty" On="uninstall" Directory="UserPrograms"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="StartupFolder"/>
+    </Directory>
+    <Feature Id="Launcher" Title="HD2Call" Level="1">
+      <ComponentRef Id="ApplicationFiles"/>
+    </Feature>
+    <Property Id="WIXUI_INSTALLDIR" Value="APPDIR"/>
+    <WixVariable Id="WixUIDialogBmp" Value="build\dialog.bmp"/>
+    <WixVariable Id="WixUIBannerBmp" Value="build\banner.bmp"/>
+    <UIRef Id="WixUI_InstallDir"/>
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="10">NOT Installed AND NOT PATCH</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="10">1</Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="StartHD2Call" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND NOT REMOVE</Publish>
+    </UI>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="启动 HD2Call"/>
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1"/>
+    <Property Id="WixShellExecTarget" Value="[#HD2CallExe]"/>
+    <CustomAction Id="StartHD2Call" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" Return="ignore"/>
+  </Product>
+</Wix>
