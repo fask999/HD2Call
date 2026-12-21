@@ -91,9 +91,9 @@ namespace HD2Call
         public static Library Starter()
         {
             Library lib = new Library();
-            Category tools = new Category { Name = "常用工具", Prefix = "WD", Color = "#7CA5DE" };
-            Category files = new Category { Name = "文件管理", Prefix = "DS", Color = "#56C296" };
-            Category media = new Category { Name = "媒体控制", Prefix = "SA", Color = "#9F92DA" };
+            Category tools = new Category { Name = "常用工具", Prefix = "WD", Color = "#8BA5C7" };
+            Category files = new Category { Name = "文件管理", Prefix = "DS", Color = "#6EB89B" };
+            Category media = new Category { Name = "媒体控制", Prefix = "SA", Color = "#9E95C7" };
             lib.Groups.AddRange(new [] { tools, files, media });
             string sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
             lib.Entries.Add(new Entry { Group=tools.Id, Name="记事本", Kind="app", Target=Path.Combine(sys,"notepad.exe"), Code="WDSSS" });

@@ -30,16 +30,27 @@ namespace HD2Call
 
     internal static class UI
     {
-        // Unified Low-Saturation Obsidian & Glacier Slate Blue Palette
-        internal const string Base="#0C0E11", Sidebar="#101317", Panel="#16191F", PanelHover="#1D222A", Input="#0A0C0F",
-            Line="#252A33", LineStrong="#363E4A", ControlEdge="#5E6978",
-            Text="#ECEFF4", Sub="#A1AAB8", Muted="#828C9B", Dim="#5F6875",
-            Gold="#7CA5DE", GoldLight="#8FB4E6", GoldDeep="#537BB3", InkDark="#F5F8FC",
-            Accent="#7CA5DE", Blue="#7CA5DE", Mint="#56C296", Red="#DC7375", Amber="#D6A85E";
+        // Restrained Achromatic Frosted-Glass Palette (Apple/Linear/Raycast inspired)
+        internal const string Base="#F5111317", Sidebar="#F80D0F13", Panel="#0BFFFFFF", PanelHover="#14FFFFFF", Input="#40000000",
+            Line="#16FFFFFF", LineStrong="#24FFFFFF", ControlEdge="#36FFFFFF", Specular="#1CFFFFFF",
+            Text="#F3F5F9", Sub="#AAB2C0", Muted="#848D9C", Dim="#6A7382",
+            Gold="#E8ECF2", GoldLight="#FFFFFF", GoldDeep="#B0BAC9", InkDark="#101216",
+            Accent="#E8ECF2", Blue="#8BA5C7", Mint="#6BD1A8", Red="#E57373", Amber="#E0B469";
 
+        // Translucent smoked-glass tints layered over live Windows 11 Acrylic backdrop
+        // (WCA Acrylic provides base frosted blur + light dark wash; WPF adds refined sheen + tint)
+        internal const string GlassBaseTop="#6C15171D", GlassBaseBottom="#620D0F13",
+            GlassSidebar="#860A0C10", GlassSheet="#7E101216",
+            GlassOverlayTop="#7C16181E", GlassOverlayBottom="#740E1014",
+            FallbackOverlayTop="#F216181E", FallbackOverlayBottom="#F20E1014";
+
+        // Refined desaturated architectural stone tones (8 slots for existing configs)
         internal static readonly string[] CategoryPalette = {
-            "#7CA5DE", "#56C296", "#6AB8D9", "#D69868", "#9F92DA", "#D47E96", "#CBB16A", "#8D99A4"
+            "#8BA5C7", "#6EB89B", "#7BAEC2", "#CFA078", "#9E95C7", "#C98A99", "#C2B078", "#8E96A3"
         };
+
+        internal const double WindowCornerRadius = 8;
+        internal const double OverlayCornerRadius = 8;
 
         private static readonly Dictionary<string,Brush> brushes = new Dictionary<string,Brush>();
         private const int IconCacheLimit = 256;
@@ -53,11 +64,156 @@ namespace HD2Call
         private static readonly Dictionary<string,CachedIcon> images = new Dictionary<string,CachedIcon>(StringComparer.OrdinalIgnoreCase);
         private static readonly LinkedList<string> iconUsage = new LinkedList<string>();
         internal static int CachedIconCount { get { return images.Count; } }
-        private static readonly Geometry solidArrow = FrozenGeometry("M12,2.5 L21.5,12 H15.6 V21.5 H8.4 V12 H2.5 Z");
-        internal static readonly FontFamily Font = new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
+        private static readonly Geometry solidArrow = FrozenGeometry("M12,3.2 L20.8,12 H15.2 V20.8 H8.8 V12 H3.2 Z");
+        private static readonly RotateTransform arrowUp = FrozenRotate(0);
+        private static readonly RotateTransform arrowLeft = FrozenRotate(-90);
+        private static readonly RotateTransform arrowDown = FrozenRotate(180);
+        private static readonly RotateTransform arrowRight = FrozenRotate(90);
+        internal static readonly CubicEase EaseOut = FrozenCubic(EasingMode.EaseOut);
+        internal static readonly CubicEase EaseIn = FrozenCubic(EasingMode.EaseIn);
+        internal static readonly BackEase PopEase = FrozenBack(EasingMode.EaseOut, 0.28);
+        internal static readonly FontFamily Font = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI");
         internal static readonly FontFamily MonoFont = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI");
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MARGINS { public int Left, Right, Top, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct AccentPolicy
+        {
+            public int AccentState;
+            public int AccentFlags;
+            public uint GradientColor;
+            public int AnimationId;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WindowCompositionAttributeData
+        {
+            public int Attribute;
+            public IntPtr Data;
+            public int SizeOfData;
+        }
+
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
+        [DllImport("user32.dll")] private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+        [DllImport("user32.dll", EntryPoint="GetWindowLongW")] private static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll", EntryPoint="SetWindowLongW")] private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+        [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWA_BORDER_COLOR = 34;
+        private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+        private const int DWMWCP_ROUND = 2;
+        private const int DWMSBT_TRANSIENTWINDOW = 3; // Real Windows 11 Acrylic frosted glass
+        private const int WCA_ACCENT_POLICY = 19;
+        private const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+        private const int ACCENT_ENABLE_BLURBEHIND = 3;
+        private const uint LWA_ALPHA = 0x2;
+
+        internal static bool ApplyBackdrop(Window w, uint acrylicTintAbgr = 0x5A111317)
+        {
+            IntPtr hwnd = new WindowInteropHelper(w).Handle;
+            if (hwnd == IntPtr.Zero) return false;
+
+            try
+            {
+                var source = HwndSource.FromHwnd(hwnd);
+                if (source != null && source.CompositionTarget != null)
+                    source.CompositionTarget.BackgroundColor = Colors.Transparent;
+            }
+            catch (Exception) { /* Keep going for DWM setup. */ }
+
+            try
+            {
+                var margins = new MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+                DwmExtendFrameIntoClientArea(hwnd, ref margins);
+            }
+            catch (Exception) { }
+
+            try
+            {
+                int dark = 1;
+                if (DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, 4) != 0)
+                    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref dark, 4);
+            }
+            catch (Exception) { }
+
+            try
+            {
+                int corner = DWMWCP_ROUND;
+                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, 4);
+            }
+            catch (Exception) { }
+
+            try
+            {
+                // Subtle neutral dark-glass native edge in BGR (#36383E -> 0x003E3836)
+                int borderColor = 0x003E3836;
+                DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, 4);
+            }
+            catch (Exception) { }
+
+            // Primary: Windows 10/11 Acrylic via WCA_ACCENT_POLICY (ACCENT_ENABLE_ACRYLICBLURBEHIND).
+            // Unlike DWMSBT_TRANSIENTWINDOW, this stays genuinely blurred even when unfocused,
+            // behind modal dialogs, or on WS_EX_NOACTIVATE / WS_EX_LAYERED overlay HUD windows.
+            if (TryAccentBlur(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, acrylicTintAbgr)) return true;
+
+            // Fallback 1: Windows 11 22H2+ native Acrylic transient backdrop
+            try
+            {
+                int backdrop = DWMSBT_TRANSIENTWINDOW;
+                if (DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, 4) == 0)
+                    return true;
+            }
+            catch (Exception) { }
+
+            // Fallback 2: Basic blur behind
+            if (TryAccentBlur(hwnd, ACCENT_ENABLE_BLURBEHIND, acrylicTintAbgr)) return true;
+            return false;
+        }
+
+        private static bool TryAccentBlur(IntPtr hwnd, int accentState, uint gradientAbgr)
+        {
+            IntPtr ptr = IntPtr.Zero;
+            try
+            {
+                var accent = new AccentPolicy {
+                    AccentState = accentState,
+                    AccentFlags = 2,
+                    GradientColor = gradientAbgr
+                };
+                int size = Marshal.SizeOf(typeof(AccentPolicy));
+                ptr = Marshal.AllocHGlobal(size);
+                Marshal.StructureToPtr(accent, ptr, false);
+                var data = new WindowCompositionAttributeData {
+                    Attribute = WCA_ACCENT_POLICY,
+                    Data = ptr,
+                    SizeOfData = size
+                };
+                return SetWindowCompositionAttribute(hwnd, ref data) != 0;
+            }
+            catch (Exception) { return false; }
+            finally { if (ptr != IntPtr.Zero) Marshal.FreeHGlobal(ptr); }
+        }
+
+        internal static void EnsureLayered(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            int ex = GetWindowLong(hwnd, -20);
+            if ((ex & 0x00080000) == 0)
+                SetWindowLong(hwnd, -20, ex | 0x00080000); // WS_EX_LAYERED
+        }
+
+        internal static void SetLayeredAlpha(IntPtr hwnd, double opacity)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            byte a = (byte)Math.Max(0, Math.Min(255, Math.Round(opacity * 255.0)));
+            SetLayeredWindowAttributes(hwnd, 0, a, LWA_ALPHA);
+        }
 
         private static Geometry FrozenGeometry(string data)
         {
@@ -65,10 +221,49 @@ namespace HD2Call
             g.Freeze();
             return g;
         }
+        private static RotateTransform FrozenRotate(double angle)
+        {
+            var rt = new RotateTransform(angle);
+            rt.Freeze();
+            return rt;
+        }
+        private static CubicEase FrozenCubic(EasingMode mode)
+        {
+            var ease = new CubicEase { EasingMode = mode };
+            ease.Freeze();
+            return ease;
+        }
+        private static BackEase FrozenBack(EasingMode mode, double amplitude)
+        {
+            var ease = new BackEase { EasingMode = mode, Amplitude = amplitude };
+            ease.Freeze();
+            return ease;
+        }
+        private static bool toggleAnimRegistered;
         internal static void Initialize(Application app)
         {
             using(var stream = typeof(UI).Assembly.GetManifestResourceStream("Theme.xaml"))
                 app.Resources = (ResourceDictionary)XamlReader.Load(stream);
+            if(!toggleAnimRegistered)
+            {
+                toggleAnimRegistered = true;
+                EventManager.RegisterClassHandler(typeof(CheckBox),
+                    System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,
+                    new RoutedEventHandler(delegate(object sender, RoutedEventArgs e) { AnimateToggleKnob(sender as CheckBox, true); }));
+                EventManager.RegisterClassHandler(typeof(CheckBox),
+                    System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent,
+                    new RoutedEventHandler(delegate(object sender, RoutedEventArgs e) { AnimateToggleKnob(sender as CheckBox, false); }));
+            }
+        }
+        private static void AnimateToggleKnob(CheckBox cb, bool isChecked)
+        {
+            if(cb == null || !cb.IsLoaded || cb.Template == null) return;
+            var knob = cb.Template.FindName("knob", cb) as Border;
+            if(knob == null) return;
+            var tt = knob.RenderTransform as TranslateTransform;
+            if(tt == null || tt.IsFrozen) { tt = new TranslateTransform(); knob.RenderTransform = tt; }
+            tt.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(isChecked ? -16 : 16, 0, TimeSpan.FromMilliseconds(isChecked ? 140 : 125)) { EasingFunction = EaseOut });
         }
         internal static Color C(string color) { return (Color)ColorConverter.ConvertFromString(color); }
         internal static Brush B(string color)
@@ -107,42 +302,6 @@ namespace HD2Call
             }
             return brush;
         }
-        internal static Brush Beam(string hex)
-        {
-            string key = "BEAM:" + hex;
-            Brush brush;
-            if(!brushes.TryGetValue(key, out brush))
-            {
-                Color c = C(hex);
-                var g = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
-                g.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 0));
-                g.GradientStops.Add(new GradientStop(Color.FromArgb(220, c.R, c.G, c.B), 0.18));
-                g.GradientStops.Add(new GradientStop(Color.FromArgb(255, c.R, c.G, c.B), 0.5));
-                g.GradientStops.Add(new GradientStop(Color.FromArgb(220, c.R, c.G, c.B), 0.82));
-                g.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1));
-                g.Freeze();
-                brushes[key] = brush = g;
-            }
-            return brush;
-        }
-        internal static Geometry ChamferedRect(double w, double h, double cutTR, double cutBL, double r = 4)
-        {
-            var g = new StreamGeometry();
-            using (var ctx = g.Open())
-            {
-                ctx.BeginFigure(new Point(r, 0), true, true);
-                ctx.LineTo(new Point(Math.Max(r, w - cutTR), 0), true, false);
-                ctx.LineTo(new Point(w, Math.Min(h, cutTR)), true, false);
-                ctx.LineTo(new Point(w, Math.Max(cutTR, h - r)), true, false);
-                ctx.QuadraticBezierTo(new Point(w, h), new Point(Math.Max(cutBL, w - r), h), true, false);
-                ctx.LineTo(new Point(Math.Min(w, cutBL), h), true, false);
-                ctx.LineTo(new Point(0, Math.Max(r, h - cutBL)), true, false);
-                ctx.LineTo(new Point(0, r), true, false);
-                ctx.QuadraticBezierTo(new Point(0, 0), new Point(r, 0), true, false);
-            }
-            g.Freeze();
-            return g;
-        }
         internal static T Margin<T>(T control, double left, double top=0, double right=0, double bottom=0) where T : FrameworkElement
         {
             control.Margin = new Thickness(left,top,right,bottom);
@@ -150,7 +309,7 @@ namespace HD2Call
         }
         internal static T Right<T>(T control) where T:FrameworkElement { control.HorizontalAlignment=HorizontalAlignment.Right; return control; }
         internal static T Center<T>(T control) where T:FrameworkElement { control.HorizontalAlignment=HorizontalAlignment.Center;return control; }
-        internal static TextBlock T(string text, double size=13.5, string color=Text, bool bold=false)
+        internal static TextBlock T(string text, double size=13, string color=Text, bool bold=false)
         {
             return new TextBlock { Text=text, FontSize=size, Foreground=B(color), FontWeight=bold ? FontWeights.SemiBold : FontWeights.Normal,
                 TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center };
@@ -168,21 +327,39 @@ namespace HD2Call
             t.LineHeight=size+8;
             return t;
         }
-        internal static Border Box(UIElement child,string bg, double rad=6, string border=null)
+        internal static Border Box(UIElement child,string bg, double rad=7, string border=null)
         {
             return new Border { Child=child, Background=B(bg), CornerRadius=new CornerRadius(rad),BorderBrush=border==null?null:B(border),
                 BorderThickness=border==null?new Thickness(0):new Thickness(1), SnapsToDevicePixels=true };
         }
-        internal static Border BoxBrush(UIElement child, Brush bg, double rad=6, Brush border=null)
+        internal static Border BoxBrush(UIElement child, Brush bg, double rad=7, Brush border=null)
         {
             return new Border { Child=child, Background=bg, CornerRadius=new CornerRadius(rad), BorderBrush=border,
                 BorderThickness=border==null?new Thickness(0):new Thickness(1), SnapsToDevicePixels=true };
         }
-        internal static Border Dot(string color, double size=7)
+        internal static Border Dot(string color, double size=6)
         {
             return new Border { Width=size,Height=size,CornerRadius=new CornerRadius(size),Background=B(color),VerticalAlignment=VerticalAlignment.Center };
         }
-        internal static Border Divider(string color = Line) { return new Border { Height=1,Background=B(color) }; }
+        internal static Border Divider(string color = Line) { return new Border { Height=1,Background=B(color), SnapsToDevicePixels=true }; }
+        internal static Border SpecularTopLine(double inset = 12)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 0));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(30, 255, 255, 255), 0.2));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(36, 255, 255, 255), 0.5));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(30, 255, 255, 255), 0.8));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1));
+            g.Freeze();
+            return new Border {
+                Height = 1,
+                Background = g,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(inset, 0, inset, 0),
+                IsHitTestVisible = false,
+                SnapsToDevicePixels = true
+            };
+        }
         internal static StackPanel H(params UIElement[] parts)
         {
             var panel = new StackPanel { Orientation=Orientation.Horizontal, VerticalAlignment=VerticalAlignment.Center };
@@ -225,204 +402,220 @@ namespace HD2Call
             return new ScrollViewer { Content=child, VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,PanningMode=PanningMode.VerticalOnly };
         }
         private static readonly Dictionary<string,string> glyphs = new Dictionary<string,string> {
-            {"plus","M12,4 V20 M4,12 H20"}, {"close","M5,5 L19,19 M19,5 L5,19"},
-            {"max","M4,4 H20 V20 H4 Z"}, {"min","M4,12 H20"},
-            {"restore","M5,8 H16 V19 H5Z M8,8 V5 H19 V16 H16"},
-            {"search","M16,16 L21,21 M18,10.5 A7.5,7.5 0 1 1 3,10.5 A7.5,7.5 0 1 1 18,10.5Z"},
-            {"all","M3,3 H10 V10 H3Z M14,3 H21 V10 H14Z M3,14 H10 V21 H3Z M14,14 H21 V21 H14Z"},
-            {"folder","M2,7 V5 Q2,4 4,4 H9 L11.5,7 H20 Q22,7 22,9 V18 Q22,20 20,20 H4 Q2,20 2,18Z M2,10 H22"},
-            {"scan","M3,8 V5 Q3,3 5,3 H8 M16,3 H19 Q21,3 21,5 V8 M3,16 V19 Q3,21 5,21 H8 M16,21 H19 Q21,21 21,19 V16 M2,12 H22 M7,8 H17 M7,16 H17"},
-            {"edit","M4,16 L16,4 Q17.5,2.5 19,4 L20,5 Q21.5,6.5 20,8 L8,20 3,21Z M14,6 L18,10"},
-            {"trash","M3,6 H21 M9,6 V3 H15 V6 M5,6 L6,19 Q6,21 8,21 H16 Q18,21 18,19 L19,6 M10,10 V17 M14,10 V17"},
-            {"play","M21.5,12 A9.5,9.5 0 1 1 2.5,12 A9.5,9.5 0 1 1 21.5,12 M10,8 L16,12 10,16 Z"},
-            {"run","M7,5 L19,12 7,19 Z"},
-            {"pause","M21.5,12 A9.5,9.5 0 1 1 2.5,12 A9.5,9.5 0 1 1 21.5,12 M9,8 V16 M15,8 V16"},
-            {"settings","M10,2 H14 L15,5 17,6 20,5 22,9 20,11 V13 L22,15 20,19 17,18 15,19 14,22 H10 L9,19 7,18 4,19 2,15 4,13 V11 L2,9 4,5 7,6 9,5 Z M15.5,12 A3.5,3.5 0 1 1 8.5,12 A3.5,3.5 0 1 1 15.5,12"},
-            {"keys","M2,6 Q2,5 4,5 H20 Q22,5 22,7 V17 Q22,19 20,19 H4 Q2,19 2,17 Z M6,9 H6.2 M10,9 H10.2 M14,9 H14.2 M18,9 H18.2 M6,12 H6.2 M10,12 H10.2 M14,12 H14.2 M18,12 H18.2 M8,15 H16"},
-            {"web","M22,12 A10,10 0 1 1 2,12 A10,10 0 1 1 22,12 M2,12 H22 M12,2 Q3,12 12,22 Q21,12 12,2"},
-            {"file","M5,3 H14 L20,9 V21 H5Z M14,3 V9 H20 M9,13 H16 M9,17 H14"},
-            {"app","M3,4 H21 V20 H3 Z M3,9 H21 M7,6.5 H7.3"},
-            {"notepad","M5,4 H19 V21 H5Z M9,2 V6 M15,2 V6 M9,10 H15 M9,14 H15 M9,18 H12"},
-            {"calculator","M5,2 H19 Q20,2 20,4 V20 Q20,22 18,22 H6 Q4,22 4,20 V4 Q4,2 5,2 Z M8,6 H16 V9 H8Z M8,13 H8.2 M12,13 H12.2 M16,13 H16.2 M8,17 H8.2 M12,17 H12.2 M16,17 H16.2"},
-            {"explorer","M3,4 H21 V20 H3 Z M3,9 H21 M8,9 V20 M6,6.5 H6.3"},
-            {"system","M3,9 H7 L13,4 V20 L7,15 H3Z M16,9 Q19,12 16,15 M19,6 Q25,12 19,18"},
-            {"mute","M3,9 H7 L13,4 V20 L7,15 H3Z M17,10 L22,15 M17,15 L22,10"},
-            {"shot","M9,4 H4 V9 M15,4 H20 V9 M20,15 V20 H15 M9,20 H4 V15 M8,12 H16 M12,8 V16"},
-            {"check","M4,12 L10,18 20,6"}, {"arrow","M12,20 V4 M5,11 L12,4 19,11"},
-            {"chevron","M9,5 L16,12 9,19"}, {"back","M20,12 H4 M11,5 L4,12 11,19"},
-            {"reset","M3,4 V10 H9 M3,10 A9,9 0 1 1 4,16"},
+            {"plus","M12,5 V19 M5,12 H19"}, {"close","M6,6 L18,18 M18,6 L6,18"},
+            {"max","M5,5 H19 V19 H5 Z"}, {"min","M5,12 H19"},
+            {"restore","M6,9 H15 V18 H6Z M9,9 V6 H18 V15 H15"},
+            {"search","M16.5,16.5 L21,21 M18,10.5 A7.5,7.5 0 1 1 3,10.5 A7.5,7.5 0 1 1 18,10.5Z"},
+            {"all","M3.5,3.5 H10 V10 H3.5Z M14,3.5 H20.5 V10 H14Z M3.5,14 H10 V20.5 H3.5Z M14,14 H20.5 V20.5 H14Z"},
+            {"folder","M2.5,7.5 V5.5 Q2.5,4.5 4.5,4.5 H9.2 L11.4,7 H19.5 Q21.5,7 21.5,9 V17.5 Q21.5,19.5 19.5,19.5 H4.5 Q2.5,19.5 2.5,17.5Z"},
+            {"scan","M4,8.5 V6 Q4,4 6,4 H8.5 M15.5,4 H18 Q20,4 20,6 V8.5 M4,15.5 V18 Q4,20 6,20 H8.5 M15.5,20 H18 Q20,20 20,18 V15.5 M3.5,12 H20.5"},
+            {"edit","M4.5,16 L15.5,5 Q17,3.5 18.5,5 L19,5.5 Q20.5,7 19,8.5 L8,19.5 3.5,20.5Z M13.5,7 L17,10.5"},
+            {"trash","M4,6.5 H20 M9.5,6.5 V4 H14.5 V6.5 M6,6.5 L6.8,18.5 Q7,20.5 9,20.5 H15 Q17,20.5 17.2,18.5 L18,6.5 M10.2,10.5 V16.5 M13.8,10.5 V16.5"},
+            {"play","M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 M10,8.5 L15.5,12 10,15.5 Z"},
+            {"run","M8,5.5 L18.5,12 8,18.5 Z"},
+            {"pause","M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 M9.5,8.5 V15.5 M14.5,8.5 V15.5"},
+            {"settings","M10,2.5 H14 L14.8,5.2 17,6.2 19.6,5.2 21.8,9 19.8,11 V13 L21.8,15 19.6,18.8 17,17.8 14.8,18.8 14,21.5 H10 L9.2,18.8 7,17.8 4.4,18.8 2.2,15 4.2,13 V11 L2.2,9 4.4,5.2 7,6.2 9.2,5.2 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12"},
+            {"keys","M2.5,6.5 Q2.5,5.5 4.5,5.5 H19.5 Q21.5,5.5 21.5,7.5 V16.5 Q21.5,18.5 19.5,18.5 H4.5 Q2.5,18.5 2.5,16.5 Z M6.5,9.5 H6.7 M10.2,9.5 H10.4 M13.8,9.5 H14 M17.5,9.5 H17.7 M8.5,14.5 H15.5"},
+            {"web","M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 M3,12 H21 M12,3 Q4.5,12 12,21 Q19.5,12 12,3"},
+            {"file","M5.5,3.5 H14 L19,8.5 V20.5 H5.5Z M14,3.5 V8.5 H19 M9,13 H15.5 M9,16.5 H13.5"},
+            {"app","M3.5,4.5 H20.5 V19.5 H3.5 Z M3.5,9.5 H20.5"},
+            {"notepad","M5.5,4.5 H18.5 V20.5 H5.5Z M9,2.8 V6.2 M15,2.8 V6.2 M9,10.5 H15 M9,14 H15 M9,17.5 H12"},
+            {"calculator","M5.5,2.5 H18.5 Q19.5,2.5 19.5,4.5 V19.5 Q19.5,21.5 17.5,21.5 H6.5 Q4.5,21.5 4.5,19.5 V4.5 Q4.5,2.5 5.5,2.5 Z M8,6.5 H16 V9.5 H8Z M8.5,13.5 H8.7 M12,13.5 H12.2 M15.5,13.5 H15.7 M8.5,17 H8.7 M12,17 H12.2 M15.5,17 H15.7"},
+            {"explorer","M3.5,4.5 H20.5 V19.5 H3.5 Z M3.5,9.5 H20.5 M8.5,9.5 V19.5"},
+            {"system","M3.5,9.5 H7 L12.5,4.5 V19.5 L7,14.5 H3.5Z M16,9 Q18.5,12 16,15 M18.8,6.5 Q23.2,12 18.8,17.5"},
+            {"mute","M3.5,9.5 H7 L12.5,4.5 V19.5 L7,14.5 H3.5Z M16.5,10 L21,14.5 M21,10 L16.5,14.5"},
+            {"shot","M9,4.5 H4.5 V9 M15,4.5 H19.5 V9 M19.5,15 V19.5 H15 M9,19.5 H4.5 V15 M8.5,12 H15.5 M12,8.5 V15.5"},
+            {"check","M5,12.5 L10,17.5 19,6.5"}, {"arrow","M12,19 V5 M5.5,11.5 L12,5 18.5,11.5"},
+            {"chevron","M9.5,6 L15.5,12 9.5,18"}, {"back","M19,12 H5 M11.5,5.5 L5,12 11.5,18.5"},
+            {"reset","M4,4.5 V10 H9.5 M4,10 A8,8 0 1 1 5,15.5"},
             {"info","M21,12 A9,9 0 1 1 3,12 A9,9 0 1 1 21,12 M12,16 V11.5 M12,8.2 H12.1"},
-            {"warn","M12,3 L22,20 H2 Z M12,9.5 V14 M12,17 H12.1"},
-            {"up","M12,19 V5 M6,11 L12,5 18,11"},
-            {"down","M12,5 V19 M6,13 L12,19 18,13"},
-            {"target","M12,3 V6 M12,18 V21 M3,12 H6 M18,12 H21 M19,12 A7,7 0 1 1 5,12 A7,7 0 1 1 19,12 M13.5,12 A1.5,1.5 0 1 1 10.5,12 A1.5,1.5 0 1 1 13.5,12"},
-            {"eye","M2,12 Q12,3 22,12 Q12,21 2,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12"},
-            {"eye-off","M3,3 L21,21 M10.6,5.2 Q12,5 12,5 Q17.5,5 22,12 Q20.4,14.5 18.6,16.1 M6.2,7.4 Q3.9,9.3 2,12 Q6.5,19 12,19 Q14.1,19 16,18.2 M9.9,9.9 A3,3 0 0 0 14.1,14.1"},
-            {"move","M12,3 V21 M3,12 H21 M9,6 L12,3 15,6 M9,18 L12,21 15,18 M6,9 L3,12 6,15 M18,9 L21,12 18,15"}
+            {"warn","M12,3.5 L21.5,20 H2.5 Z M12,9.5 V14 M12,17 H12.1"},
+            {"up","M12,18.5 V5.5 M6.5,11 L12,5.5 17.5,11"},
+            {"down","M12,5.5 V18.5 M6.5,13 L12,18.5 17.5,13"},
+            {"target","M12,3.5 V6 M12,18 V20.5 M3.5,12 H6 M18,12 H20.5 M18.5,12 A6.5,6.5 0 1 1 5.5,12 A6.5,6.5 0 1 1 18.5,12 M13.2,12 A1.2,1.2 0 1 1 10.8,12 A1.2,1.2 0 1 1 13.2,12"},
+            {"eye","M2.5,12 Q12,4 21.5,12 Q12,20 2.5,12 Z M15,12 A3,3 0 1 1 9,12 A3,3 0 1 1 15,12"},
+            {"eye-off","M3.5,3.5 L20.5,20.5 M10.6,5.5 Q12,5.3 12,5.3 Q17.2,5.3 21.5,12 Q19.9,14.5 18.2,16 M6.5,7.8 Q4.2,9.5 2.5,12 Q6.8,18.7 12,18.7 Q14,18.7 15.8,18 M10,10 A2.8,2.8 0 0 0 14,14"},
+            {"move","M12,3.5 V20.5 M3.5,12 H20.5 M9.2,6.2 L12,3.5 14.8,6.2 M9.2,17.8 L12,20.5 14.8,17.8 M6.2,9.2 L3.5,12 6.2,14.8 M17.8,9.2 L20.5,12 17.8,14.8"}
         };
-        internal static FrameworkElement Glyph(string key,double size=16,string color=Sub,double thickness=1.75)
+        private static readonly Dictionary<string,Geometry> glyphGeometries = new Dictionary<string,Geometry>();
+        private static Geometry GlyphGeometry(string key)
         {
-            var path = new Path { Data=Geometry.Parse(glyphs[key]), Stroke=B(color),StrokeThickness=thickness,StrokeLineJoin=PenLineJoin.Round,
+            Geometry g;
+            if(!glyphGeometries.TryGetValue(key, out g))
+            {
+                g = FrozenGeometry(glyphs[key]);
+                glyphGeometries[key] = g;
+            }
+            return g;
+        }
+        internal static FrameworkElement Glyph(string key,double size=15,string color=Sub,double thickness=1.55)
+        {
+            var path = new Path { Data=GlyphGeometry(key), Stroke=B(color),StrokeThickness=thickness,StrokeLineJoin=PenLineJoin.Round,
                 StrokeStartLineCap=PenLineCap.Round, StrokeEndLineCap=PenLineCap.Round, Width=24,Height=24 };
             return new Viewbox { Child=path, Width=size, Height=size,VerticalAlignment=VerticalAlignment.Center };
+        }
+        internal static void SetGlyphColor(FrameworkElement glyph, string color)
+        {
+            var vb = glyph as Viewbox;
+            if(vb == null) return;
+            var path = vb.Child as Path;
+            if(path != null) path.Stroke = B(color);
         }
         internal static FrameworkElement SolidArrow(char direction, double size, string color)
         {
             var path = new Path { Data=solidArrow, Fill=B(color), Width=24, Height=24 };
             var vb = new Viewbox { Child=path, Width=size, Height=size, VerticalAlignment=VerticalAlignment.Center, HorizontalAlignment=HorizontalAlignment.Center };
             vb.RenderTransformOrigin = new Point(0.5, 0.5);
-            vb.RenderTransform = new RotateTransform(direction=='A'?-90:direction=='S'?180:direction=='D'?90:0);
+            vb.RenderTransform = direction=='A' ? arrowLeft : direction=='S' ? arrowDown : direction=='D' ? arrowRight : arrowUp;
             return vb;
+        }
+        internal static TextBlock PrefixGlyphs(string prefix, double fontSize=11, string color=Muted)
+        {
+            string spaced = "";
+            for (int i = 0; i < prefix.Length; i++)
+            {
+                if (i > 0) spaced += " ";
+                spaced += Keys.Arrows(prefix[i].ToString());
+            }
+            var tb = T(spaced, fontSize, color, false);
+            tb.FontFamily = new FontFamily("Segoe UI Symbol, Segoe UI, Microsoft YaHei UI");
+            tb.VerticalAlignment = VerticalAlignment.Center;
+            return tb;
         }
         internal static Button Btn(object content, Action clicked, string style="normal")
         {
             Button b=new Button { Content=content, Tag=style };
             if (style=="primary")
             {
-                b.Background=Grad("#668EC7", "#4D73AC");
-                b.BorderBrush=B("#83A7DB");
-                b.Foreground=B("#F6F8FC");
+                b.Background=B("#ECEFF4");
+                b.BorderBrush=B("#ECEFF4");
+                b.Foreground=B("#101216");
                 b.FontWeight=FontWeights.SemiBold;
             }
             else if (style=="danger")
             {
-                b.Background=Grad("#CC6468", "#AD4B50");
-                b.BorderBrush=B("#DF8285");
-                b.Foreground=B("#FFFFFF");
+                b.Background=B("#30E57373");
+                b.BorderBrush=B("#66E57373");
+                b.Foreground=B("#F5A3A3");
                 b.FontWeight=FontWeights.SemiBold;
             }
             else if(style=="bare")
             {
-                b.Background=b.BorderBrush=Brushes.Transparent; b.Padding=new Thickness(0);
+                b.Background=b.BorderBrush=Brushes.Transparent; b.BorderThickness=new Thickness(0); b.Padding=new Thickness(0);
             }
             if(clicked!=null) b.Click+=delegate{clicked();};
             return b;
         }
         internal static Button ButtonIcon(string key, string text, Action click, bool primary=false)
         {
-            string ink = primary ? "#F6F8FC" : Text;
-            string iconInk = primary ? "#F6F8FC" : Sub;
-            var b=Btn(H(Glyph(key,15,iconInk,primary?2.1:1.9),Margin(T(text,13,ink,primary),7)),click,primary?"primary":"normal");
+            string ink = primary ? "#101216" : "#E8ECF2";
+            string iconInk = primary ? "#101216" : Sub;
+            var b=Btn(H(Glyph(key,14,iconInk,primary?2.0:1.6),Margin(T(text,12.5,ink,primary),6)),click,primary?"primary":"normal");
             AutomationProperties.SetName(b,text);
             return b;
         }
-        internal static Button IconBtn(string key, string hint, Action clicked,double size=16,string color=Sub)
+        internal static Button IconBtn(string key, string hint, Action clicked,double size=15,string color=Sub)
         {
-            Button btn=Btn(Glyph(key,size,color),clicked,"bare");
-            btn.Width=btn.Height=32;
+            Button btn=Btn(Glyph(key,size,color,1.55),clicked,"bare");
+            btn.Width=btn.Height=30;
             btn.ToolTip=hint;
             AutomationProperties.SetName(btn,hint);
             return btn;
         }
-        internal static Border Pill(UIElement content, string hex, int bgAlpha=30, int borderAlpha=76, double rad=10)
+        internal static Border Pill(UIElement content, string hex, int bgAlpha=24, int borderAlpha=56, double rad=8)
         {
             var b=BoxBrush(content, Alpha(hex, (byte)bgAlpha), rad, Alpha(hex, (byte)borderAlpha));
             b.VerticalAlignment=VerticalAlignment.Center;
             return b;
         }
-        internal static Border MiniKeycap(string label, double fontSize=11, string color=Text)
+        internal static Border MiniKeycap(string label, double fontSize=10.5, string color=Sub)
         {
-            var t = Mono(label, fontSize, color, true);
+            var t = T(label, fontSize, color, false);
             var box=new Border {
-                Child=Margin(t, 7, 2, 7, 2.5),
-                Background=Grad("#22262C", "#171A1F"),
-                BorderBrush=B("#434B54"),
-                BorderThickness=new Thickness(1, 1, 1, 2),
+                Child=Margin(t, 6, 1.5, 6, 1.5),
+                Background=B("#0DFFFFFF"),
+                BorderBrush=B("#18FFFFFF"),
+                BorderThickness=new Thickness(1),
                 CornerRadius=new CornerRadius(4),
                 VerticalAlignment=VerticalAlignment.Center,
                 SnapsToDevicePixels=true
             };
             return box;
         }
-        internal static Border Keycap(char direction, KeycapState state, double size=26)
+        internal static Border Keycap(char direction, KeycapState state, double size=24)
         {
+            // Ultra-clean flat frosted-glass directional chips — zero 3D plastic lip
             Brush bg;
-            string border, arrowColor;
-            double bottomLip = size >= 24 ? 2.2 : 1.5;
-            Thickness borderThick = new Thickness(1, 1, 1, bottomLip);
+            Brush border;
+            string arrowColor;
+            double thick = 1;
             switch(state)
             {
                 case KeycapState.Typed:
-                    bg = Grad("#6C95CE", "#5279B2");
-                    border = "#8BB1E6";
-                    arrowColor = "#F7FAFE";
+                    bg = B("#F0F3F8");
+                    border = B("#F0F3F8");
+                    arrowColor = "#111318";
                     break;
                 case KeycapState.Prefix:
-                    bg = Grad("#1B2432", "#141C27");
-                    border = "#3B5274";
-                    arrowColor = "#92B6E8";
+                    bg = B("#0CFFFFFF");
+                    border = B("#16FFFFFF");
+                    arrowColor = "#9AA2B0";
                     break;
                 case KeycapState.Next:
-                    bg = Grad("#1A222E", "#131922");
-                    border = "#88AEE3";
-                    arrowColor = Text;
-                    borderThick = new Thickness(1.5, 1.5, 1.5, bottomLip);
+                    bg = B("#1BFFFFFF");
+                    border = B("#D4FFFFFF");
+                    arrowColor = "#FFFFFF";
+                    thick = 1.25;
                     break;
                 case KeycapState.Confirm:
-                    bg = Grad("#5EC89D", "#42A57E");
-                    border = "#82D9B6";
-                    arrowColor = "#0A2118";
+                    bg = B("#386BD1A8");
+                    border = B("#926BD1A8");
+                    arrowColor = "#97ECD0";
                     break;
                 case KeycapState.Dimmed:
-                    bg = B("#14171C");
-                    border = "#2B313D";
-                    arrowColor = "#6F7989";
+                    bg = B("#05FFFFFF");
+                    border = B("#0CFFFFFF");
+                    arrowColor = "#4C5360";
                     break;
                 default:
-                    bg = Grad("#21262E", "#181C22");
-                    border = "#39414E";
-                    arrowColor = "#E2E7F0";
+                    bg = B("#11FFFFFF");
+                    border = B("#21FFFFFF");
+                    arrowColor = "#E6EAF0";
                     break;
             }
-            var arrow = SolidArrow(direction, size * 0.56, arrowColor);
-            UIElement inner = arrow;
-            if (state == KeycapState.Next)
-            {
-                var g = new Grid();
-                g.Children.Add(arrow);
-                g.Children.Add(new Border {
-                    Height = 2,
-                    Width = Math.Max(10, size * 0.48),
-                    Background = B(Gold),
-                    CornerRadius = new CornerRadius(1),
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 0, 0, 1.5)
-                });
-                inner = g;
-            }
+            var arrow = SolidArrow(direction, size * 0.50, arrowColor);
             return new Border {
-                Child = inner,
+                Child = arrow,
                 Background = bg,
-                BorderBrush = B(border),
-                BorderThickness = borderThick,
-                CornerRadius = new CornerRadius(size >= 24 ? 4.5 : 3.5),
+                BorderBrush = border,
+                BorderThickness = new Thickness(thick),
+                CornerRadius = new CornerRadius(size >= 24 ? 5 : 4),
                 Width = size,
                 Height = size,
                 VerticalAlignment = VerticalAlignment.Center,
                 SnapsToDevicePixels = true
             };
         }
-        internal static Border Keycap(char direction, bool accent, double size=26, bool filled=false, bool confirm=false)
+        internal static Border Keycap(char direction, bool accent, double size=24, bool filled=false, bool confirm=false)
         {
             KeycapState st = confirm ? KeycapState.Confirm : accent ? (filled ? KeycapState.Typed : KeycapState.Prefix) : KeycapState.Idle;
             return Keycap(direction, st, size);
         }
-        internal static StackPanel Sequence(string code, Func<int, KeycapState> stateAt, double size=26, int popIndex=-1, bool wave=false)
+        internal static StackPanel Sequence(string code, Func<int, KeycapState> stateAt, double size=24, int popIndex=-1, bool wave=false)
         {
             StackPanel h=H();
-            double gap = size >= 24 ? 4.5 : 3;
+            double gap = size >= 24 ? 4 : 3;
             for(int i=0;i<code.Length;i++)
             {
                 KeycapState st = stateAt(i);
                 var cap = Keycap(code[i], st, size);
-                if(wave) PopDelayed(cap, 1.05, 115, i*18);
-                else if(i==popIndex) Pop(cap, st == KeycapState.Typed ? 1.15 : 0.78, 110);
+                if(wave) PopDelayed(cap, 1.05, 110, i*18);
+                else if(i==popIndex) Pop(cap, st == KeycapState.Typed ? 1.12 : 0.82, 105);
                 h.Children.Add(Margin(cap,0,0,i==code.Length-1?0:gap));
             }
             return h;
         }
-        internal static StackPanel Sequence(string code,int count=0,double size=26,bool filled=false,bool confirm=false,int popIndex=-1,bool wave=false)
+        internal static StackPanel Sequence(string code,int count=0,double size=24,bool filled=false,bool confirm=false,int popIndex=-1,bool wave=false)
         {
             return Sequence(code, delegate(int i) {
                 if (confirm && i < count) return KeycapState.Confirm;
@@ -430,47 +623,45 @@ namespace HD2Call
                 return KeycapState.Idle;
             }, size, popIndex, wave);
         }
-        internal static void Pop(FrameworkElement el, double fromScale=0.84, int ms=130)
+        internal static void Pop(FrameworkElement el, double fromScale=0.88, int ms=125)
         {
             PopDelayed(el, fromScale, ms, 0);
         }
-        internal static void PopDelayed(FrameworkElement el, double fromScale=0.84, int ms=130, int delayMs=0)
+        internal static void PopDelayed(FrameworkElement el, double fromScale=0.88, int ms=125, int delayMs=0)
         {
             el.RenderTransformOrigin=new Point(0.5,0.5);
             var st=new ScaleTransform(1,1);
             el.RenderTransform=st;
-            var ease=new BackEase { EasingMode=EasingMode.EaseOut, Amplitude=0.35 };
-            var ax=new DoubleAnimation(fromScale,1,TimeSpan.FromMilliseconds(ms)) { BeginTime=TimeSpan.FromMilliseconds(delayMs), EasingFunction=ease };
-            var ay=new DoubleAnimation(fromScale,1,TimeSpan.FromMilliseconds(ms)) { BeginTime=TimeSpan.FromMilliseconds(delayMs), EasingFunction=ease };
+            var ax=new DoubleAnimation(fromScale,1,TimeSpan.FromMilliseconds(ms)) { BeginTime=TimeSpan.FromMilliseconds(delayMs), EasingFunction=PopEase };
+            var ay=new DoubleAnimation(fromScale,1,TimeSpan.FromMilliseconds(ms)) { BeginTime=TimeSpan.FromMilliseconds(delayMs), EasingFunction=PopEase };
             st.BeginAnimation(ScaleTransform.ScaleXProperty,ax);
             st.BeginAnimation(ScaleTransform.ScaleYProperty,ay);
         }
-        internal static void GrowY(FrameworkElement el, int ms=140)
+        internal static void GrowY(FrameworkElement el, int ms=130)
         {
             el.RenderTransformOrigin=new Point(0.5,0.5);
-            var st=new ScaleTransform(1,0.25);
+            var st=new ScaleTransform(1,0.3);
             el.RenderTransform=st;
-            st.BeginAnimation(ScaleTransform.ScaleYProperty,new DoubleAnimation(0.25,1,TimeSpan.FromMilliseconds(ms))
-                { EasingFunction=new CubicEase { EasingMode=EasingMode.EaseOut } });
+            st.BeginAnimation(ScaleTransform.ScaleYProperty,new DoubleAnimation(0.3,1,TimeSpan.FromMilliseconds(ms))
+                { EasingFunction=EaseOut });
         }
-        internal static void GrowX(FrameworkElement el, int ms=145)
+        internal static void GrowX(FrameworkElement el, int ms=135)
         {
             el.RenderTransformOrigin=new Point(0.5,0.5);
-            var st=new ScaleTransform(0.2,1);
+            var st=new ScaleTransform(0.25,1);
             el.RenderTransform=st;
-            st.BeginAnimation(ScaleTransform.ScaleXProperty,new DoubleAnimation(0.2,1,TimeSpan.FromMilliseconds(ms))
-                { EasingFunction=new CubicEase { EasingMode=EasingMode.EaseOut } });
+            st.BeginAnimation(ScaleTransform.ScaleXProperty,new DoubleAnimation(0.25,1,TimeSpan.FromMilliseconds(ms))
+                { EasingFunction=EaseOut });
         }
-        internal static void SlideIn(FrameworkElement el, double dx=0, double dy=6, int ms=145, double fromOpacity=0.55)
+        internal static void SlideIn(FrameworkElement el, double dx=0, double dy=6, int ms=140, double fromOpacity=0.6)
         {
             var tt=new TranslateTransform(dx,dy);
             el.RenderTransform=tt;
-            var ease=new CubicEase { EasingMode=EasingMode.EaseOut };
-            if(dx!=0) tt.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(dx,0,TimeSpan.FromMilliseconds(ms)) { EasingFunction=ease });
-            if(dy!=0) tt.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(dy,0,TimeSpan.FromMilliseconds(ms)) { EasingFunction=ease });
-            if(fromOpacity<1) el.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(fromOpacity,1,TimeSpan.FromMilliseconds(ms)) { EasingFunction=ease });
+            if(dx!=0) tt.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(dx,0,TimeSpan.FromMilliseconds(ms)) { EasingFunction=EaseOut });
+            if(dy!=0) tt.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(dy,0,TimeSpan.FromMilliseconds(ms)) { EasingFunction=EaseOut });
+            if(fromOpacity<1) el.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(fromOpacity,1,TimeSpan.FromMilliseconds(ms)) { EasingFunction=EaseOut });
         }
-        internal static void Shake(FrameworkElement el, double distance=5, int ms=130)
+        internal static void Shake(FrameworkElement el, double distance=4.5, int ms=125)
         {
             var tt=new TranslateTransform();
             el.RenderTransform=tt;
@@ -481,18 +672,18 @@ namespace HD2Call
             anim.KeyFrames.Add(new LinearDoubleKeyFrame(0,KeyTime.FromPercent(1.0)));
             tt.BeginAnimation(TranslateTransform.XProperty,anim);
         }
-        internal static void NudgeX(FrameworkElement el, double to, int ms=120)
+        internal static void NudgeX(FrameworkElement el, double to, int ms=115)
         {
             var tt=el.RenderTransform as TranslateTransform;
             if(tt==null) { tt=new TranslateTransform(); el.RenderTransform=tt; }
             tt.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(to,TimeSpan.FromMilliseconds(ms))
-                { EasingFunction=new CubicEase { EasingMode=EasingMode.EaseOut } });
+                { EasingFunction=EaseOut });
         }
-        internal static void FadeTo(FrameworkElement el, double to, int ms=115)
+        internal static void FadeTo(FrameworkElement el, double to, int ms=110)
         {
             el.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(to,TimeSpan.FromMilliseconds(ms)));
         }
-        internal static void BgTo(Border border, string hex, int ms=115)
+        internal static void BgTo(Border border, string hex, int ms=110)
         {
             var scb=border.Background as SolidColorBrush;
             if(scb==null || scb.IsFrozen)
@@ -503,9 +694,20 @@ namespace HD2Call
             }
             scb.BeginAnimation(SolidColorBrush.ColorProperty,new ColorAnimation(C(hex),TimeSpan.FromMilliseconds(ms)));
         }
-        internal static void RevealOnRender(Window w, FrameworkElement target, double dy=7, int ms=160)
+        internal static void BorderTo(Border border, string hex, int ms=110)
         {
-            w.ContentRendered+=delegate { SlideIn(target,0,dy,ms,0.7); };
+            var scb=border.BorderBrush as SolidColorBrush;
+            if(scb==null || scb.IsFrozen)
+            {
+                Color start=scb!=null?scb.Color:Colors.Transparent;
+                scb=new SolidColorBrush(start);
+                border.BorderBrush=scb;
+            }
+            scb.BeginAnimation(SolidColorBrush.ColorProperty,new ColorAnimation(C(hex),TimeSpan.FromMilliseconds(ms)));
+        }
+        internal static void RevealOnRender(Window w, FrameworkElement target, double dy=6, int ms=150)
+        {
+            w.ContentRendered+=delegate { SlideIn(target,0,dy,ms,0.72); };
         }
         private static void RemoveCachedIcon(string path)
         {
@@ -586,7 +788,6 @@ namespace HD2Call
             }
             if (image == null) return null;
             image.Freeze();
-            // A shortcut fallback can gain a valid target icon without the shortcut itself changing.
             if (source != null && source.Extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase)) return image;
             if (images.Count >= IconCacheLimit) RemoveCachedIcon(iconUsage.First.Value);
             images.Add(path, new CachedIcon { Image = image, RequestedFile = requested, SourceFile = source, Position = iconUsage.AddLast(path) });
@@ -595,13 +796,13 @@ namespace HD2Call
         internal static FrameworkElement EntryIcon(Entry e,double size=32)
         {
             string path = !String.IsNullOrWhiteSpace(e.IconPath) ? e.IconPath : e.Kind=="app"?e.Target:"";
-            string symbol=e.Kind, hex=Gold;
+            string symbol=e.Kind;
             if(String.IsNullOrWhiteSpace(e.IconPath) && e.Kind=="app")
             {
                 if(String.Equals(e.Target,System.IO.Path.Combine(Environment.SystemDirectory,"notepad.exe"),StringComparison.OrdinalIgnoreCase))
-                    {symbol="notepad";hex="#EAE9E0";path="";}
+                    {symbol="notepad";path="";}
                 if(String.Equals(e.Target,System.IO.Path.Combine(Environment.SystemDirectory,"calc.exe"),StringComparison.OrdinalIgnoreCase))
-                    {symbol="calculator";hex="#5AC8F5";path="";}
+                    {symbol="calculator";path="";}
             }
             if (path.Length>0)
             {
@@ -610,41 +811,53 @@ namespace HD2Call
                 catch (Exception) { image = null; }
                 if(image!=null)
                 {
-                    var frame=Box(new Image { Source=image, Width=size*0.76, Height=size*0.76, Stretch=Stretch.Uniform },
-                        "#1B1F24", size*0.22, "#2C323A");
-                    frame.Width=frame.Height=size;
+                    // Clean unboxed icon container (keeps Border -> Image contract for Tests.cs)
+                    var frame=new Border {
+                        Child=new Image { Source=image, Width=size*0.84, Height=size*0.84, Stretch=Stretch.Uniform },
+                        Background=Brushes.Transparent,
+                        BorderThickness=new Thickness(0),
+                        CornerRadius=new CornerRadius(size*0.22),
+                        Width=size, Height=size,
+                        SnapsToDevicePixels=true
+                    };
                     return frame;
                 }
             }
-            if(e.Kind=="system") { hex="#9F92DA"; if(e.Target=="play" || e.Target=="mute") symbol=e.Target; }
-            if(e.Kind=="folder") { symbol="folder"; hex="#CBB16A"; }
-            if(e.Kind=="web") { symbol="web"; hex="#6AB8D9"; }
-            if(e.Kind=="file") { symbol="file"; hex="#A1AAB8"; }
-            if(e.Target=="91+69") { symbol="explorer"; hex=Mint; }
-            if(e.Target=="91+16+83") { symbol="shot"; hex="#6AB8D9"; }
-            // Tamed uniform titanium tile with subtle semantic icon tint
-            var b=BoxBrush(Glyph(symbol,size*.56,hex,1.9), B("#1B1F24"), size*.22, B("#2C323A"));
-            b.Width=b.Height=size;
+            if(e.Kind=="system") { if(e.Target=="play" || e.Target=="mute") symbol=e.Target; }
+            if(e.Kind=="folder") symbol="folder";
+            if(e.Kind=="web") symbol="web";
+            if(e.Kind=="file") symbol="file";
+            if(e.Target=="91+69") symbol="explorer";
+            if(e.Target=="91+16+83") symbol="shot";
+            // Calm monochrome glyph inside subtle borderless translucent squircle
+            var b=new Border {
+                Child=Glyph(symbol,size*0.54,"#C8CDD6",1.55),
+                Background=B("#0DFFFFFF"),
+                BorderThickness=new Thickness(0),
+                CornerRadius=new CornerRadius(size*0.24),
+                Width=size, Height=size,
+                SnapsToDevicePixels=true
+            };
             return b;
         }
         internal static Grid Search(TextBox input, string placeholder, string shortcutHint=null)
         {
             var grid=new Grid();
-            input.Padding=new Thickness(34,0,shortcutHint!=null?68:30,0);
-            var hint=Margin(T(placeholder,13,Muted),35);
-            var icon=Margin(Glyph("search",15,Muted),11);
+            input.Padding=new Thickness(32,0,shortcutHint!=null?56:28,0);
+            var hint=Margin(T(placeholder,12.5,Muted),33);
+            var icon=Margin(Glyph("search",14,Muted,1.55),10);
             icon.HorizontalAlignment=HorizontalAlignment.Left;
             hint.IsHitTestVisible=icon.IsHitTestVisible=false;
             grid.Children.Add(input);grid.Children.Add(icon);grid.Children.Add(hint);
             FrameworkElement badge=null;
             if(!String.IsNullOrEmpty(shortcutHint))
             {
-                badge=Right(Margin(MiniKeycap(shortcutHint,10,Muted),0,0,8));
+                badge=Right(Margin(T(shortcutHint,10.5,Dim),0,0,10));
                 badge.IsHitTestVisible=false;
                 grid.Children.Add(badge);
             }
-            var clear=Right(IconBtn("close","清空搜索",delegate {input.Clear(); input.Focus();},13));
-            clear.Width=28; clear.Height=28; clear.Margin=new Thickness(0,0,4,0);
+            var clear=Right(IconBtn("close","清空搜索",delegate {input.Clear(); input.Focus();},12));
+            clear.Width=26; clear.Height=26; clear.Margin=new Thickness(0,0,4,0);
             clear.Visibility=Visibility.Collapsed;
             grid.Children.Add(clear);
             input.TextChanged+=delegate {
@@ -656,10 +869,11 @@ namespace HD2Call
             AutomationProperties.SetName(input,placeholder);
             return grid;
         }
-        internal static void WindowBase(Window w,string title,double width,double height,bool main)
+        internal static void WindowBase(Window w,string title,double width,double height,bool main,Action<bool> onBackdrop=null)
         {
             w.Title=title;
-            w.FontFamily=Font;w.FontSize=13.5;w.Foreground=B(Text);w.Background=B(Base);
+            w.FontFamily=Font;w.FontSize=13;w.Foreground=B(Text);w.Background=Brushes.Transparent;
+            w.AllowsTransparency=false;
             w.Icon=Mark.Logo(true);
             w.UseLayoutRounding=true;
             w.SnapsToDevicePixels=true;
@@ -670,16 +884,11 @@ namespace HD2Call
             w.WindowStyle=WindowStyle.None;
             w.WindowStartupLocation=main?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner;
             w.ResizeMode=main?ResizeMode.CanResize:ResizeMode.NoResize;
-            WindowChrome.SetWindowChrome(w,new WindowChrome { CaptionHeight=0,GlassFrameThickness=new Thickness(0),
+            WindowChrome.SetWindowChrome(w,new WindowChrome { CaptionHeight=0,GlassFrameThickness=new Thickness(-1),
                 ResizeBorderThickness=new Thickness(main?6:0), UseAeroCaptionButtons=false, CornerRadius=new CornerRadius(0) });
             w.SourceInitialized+=delegate {
-                try
-                {
-                    IntPtr hwnd = new WindowInteropHelper(w).Handle;
-                    int pref = 2; // DWMWCP_ROUND on Windows 11
-                    DwmSetWindowAttribute(hwnd, 33, ref pref, 4);
-                }
-                catch(Exception) { /* Older Windows falls back to crisp square frame. */ }
+                bool active = ApplyBackdrop(w, main ? 0x58111317u : 0x6A111317u);
+                if (onBackdrop != null) onBackdrop(active);
             };
         }
         internal static void Drag(FrameworkElement zone,Window window,bool maximize=false)

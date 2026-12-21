@@ -20,27 +20,20 @@ namespace HD2Call
         protected Button confirm;
         private readonly StackPanel content = UI.V();
         private readonly Grid buttons = new Grid();
-        internal Sheet(string title, double width, double height, string beamColor = UI.Gold)
+        private readonly Border rootFrame;
+        internal Sheet(string title, double width, double height, string _unused = null)
         {
-            UI.WindowBase(this, title, width, height, false);
+            UI.WindowBase(this, title, width, height, false, ApplyBackdropState);
             ShowInTaskbar = false;
 
-            var beam = new Border {
-                Height = 2,
-                Background = UI.Beam(beamColor),
-                VerticalAlignment = VerticalAlignment.Top,
-                IsHitTestVisible = false
-            };
-
-            var closeBtn = UI.IconBtn("close", "关闭", Close, 15, UI.Sub);
+            var closeBtn = UI.IconBtn("close", "关闭", Close, 12.5, UI.Muted);
             closeBtn.Tag = "close";
-            closeBtn.Width = 34;
-            closeBtn.Height = 32;
+            closeBtn.Width = 30;
+            closeBtn.Height = 28;
 
-            var titleRow = UI.Margin(UI.Row(new double[] { -1, 0 }, UI.T(title, 17, UI.Text, true), closeBtn), 24, 0, 14);
-            var headerGrid = new Grid { Background = UI.B(UI.Sidebar) };
+            var titleRow = UI.Margin(UI.Row(new double[] { -1, 0 }, UI.T(title, 15, UI.Text, true), closeBtn), 22, 0, 12);
+            var headerGrid = new Grid { Background = Brushes.Transparent };
             headerGrid.Children.Add(titleRow);
-            headerGrid.Children.Add(beam);
             UI.Drag(headerGrid, this);
 
             var msgStyle = new Style(typeof(TextBlock));
@@ -51,35 +44,54 @@ namespace HD2Call
             message.Style = msgStyle;
 
             var footerInner = UI.Rows(new double[] { 0, 0 }, message, buttons);
-            var footerBar = UI.Box(UI.Margin(footerInner, 24, 13, 24, 15), UI.Base, 0);
+            var footerBar = UI.Margin(footerInner, 22, 13, 22, 15);
 
-            Content = UI.Box(UI.Rows(new double[] { 54, 1, -1, 1, 0 },
+            var layout = UI.Rows(new double[] { 48, 1, -1, 1, 0 },
                 headerGrid,
-                UI.Divider(UI.Line),
-                UI.Scroll(UI.Margin(content, 24, 12, 24, 12)),
-                UI.Divider(UI.Line),
-                footerBar), UI.Panel, 0, UI.LineStrong);
+                UI.Divider("#12FFFFFF"),
+                UI.Scroll(UI.Margin(content, 22, 14, 22, 14)),
+                UI.Divider("#12FFFFFF"),
+                footerBar);
 
-            UI.RevealOnRender(this, content, 6, 155);
+            var layer = new Grid();
+            layer.Children.Add(UI.SpecularTopLine(14));
+            layer.Children.Add(layout);
+
+            // Single cohesive translucent frosted-glass canvas (no 3-band opaque boxes or neon beam)
+            rootFrame = new Border {
+                Child = layer,
+                Background = UI.B(UI.GlassSheet),
+                BorderBrush = UI.B("#1EFFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(UI.WindowCornerRadius),
+                SnapsToDevicePixels = true
+            };
+            Content = rootFrame;
+
+            UI.RevealOnRender(this, content, 5, 145);
             KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        }
+        private void ApplyBackdropState(bool active)
+        {
+            rootFrame.Background = UI.B(active ? UI.GlassSheet : UI.Base);
         }
         protected void Warn(string text)
         {
             message.Text = text ?? "";
-            if (!String.IsNullOrEmpty(text)) UI.Shake(message, 4.5, 140);
+            if (!String.IsNullOrEmpty(text)) UI.Shake(message, 4, 130);
         }
         protected void Add(params UIElement[] items) { foreach (var item in items) content.Children.Add(item); }
         protected void Footer(string save, Action click, FrameworkElement left = null, bool danger = false, bool showCancel = true, bool primary = true)
         {
             string style = danger ? "danger" : primary ? "primary" : "normal";
             confirm = UI.Btn(save, click, style);
-            confirm.MinWidth = 96;
+            confirm.MinWidth = 88;
             confirm.IsDefault = !danger;
             if (showCancel)
             {
                 var cancel = UI.Btn("取消", Close, "normal");
-                cancel.MinWidth = 76;
-                buttons.Children.Add(UI.Row(new double[] { -1, 0, 0 }, left, UI.Margin(cancel, 0, 0, 10), confirm));
+                cancel.MinWidth = 72;
+                buttons.Children.Add(UI.Row(new double[] { -1, 0, 0 }, left, UI.Margin(cancel, 0, 0, 8), confirm));
             }
             else
             {
@@ -87,16 +99,16 @@ namespace HD2Call
             }
         }
         protected void Accept() { DialogResult = true; }
-        protected static TextBlock SectionTitle(string text, double top = 0, double bottom = 8)
+        protected static TextBlock SectionTitle(string text, double top = 0, double bottom = 7)
         {
-            return UI.Margin(UI.T(text, 12, UI.Gold, true), 0, top, 0, bottom);
+            return UI.Margin(UI.T(text, 11.5, UI.Muted, true), 0, top, 0, bottom);
         }
         protected static FrameworkElement Label(string text, FrameworkElement child, double top = 8, double bottom = 5)
         {
             AutomationProperties.SetName(child, text);
             var seq = child as SequenceBox;
             if (seq != null) seq.SetAccessibleName(text);
-            return UI.V(UI.Margin(UI.T(text, 12, UI.Sub, true), 0, top, 0, bottom), child);
+            return UI.V(UI.Margin(UI.T(text, 12, UI.Sub, false), 0, top, 0, bottom), child);
         }
         protected static ComboBox Options(string[] choices, int index)
         {
@@ -110,12 +122,11 @@ namespace HD2Call
 
     internal sealed class ConfirmSheet : Sheet
     {
-        internal ConfirmSheet(string title, string body, string action) : base(title, 424, 232, UI.Red)
+        internal ConfirmSheet(string title, string body, string action) : base(title, 408, 212)
         {
-            var badge = UI.BoxBrush(UI.Glyph("warn", 20, UI.Red, 1.9), UI.Alpha(UI.Red, 28), 20, UI.Alpha(UI.Red, 76));
-            badge.Width = badge.Height = 40;
-            badge.VerticalAlignment = VerticalAlignment.Top;
-            Add(UI.Margin(UI.Row(new double[] { 40, -1 }, badge, UI.Margin(UI.Wrap(body, 13.5, UI.Text), 14, 2, 0, 0)), 0, 12));
+            Add(UI.Margin(UI.Row(new double[] { 0, -1 },
+                UI.Margin(UI.Glyph("warn", 17, UI.Red, 1.65), 0, 2, 12, 0),
+                UI.Wrap(body, 13, UI.Text)), 0, 8));
             Footer(action, Accept, null, true);
         }
     }
@@ -123,23 +134,22 @@ namespace HD2Call
     internal sealed class NoticeSheet : Sheet
     {
         internal NoticeSheet(string title, string body, string action = "知道了", bool warning = true)
-            : base(title, 440, 236, warning ? UI.Amber : UI.Gold)
+            : base(title, 424, 216)
         {
-            string tone = warning ? UI.Amber : UI.Gold;
-            var badge = UI.BoxBrush(UI.Glyph(warning ? "warn" : "info", 20, tone, 1.9), UI.Alpha(tone, 28), 20, UI.Alpha(tone, 76));
-            badge.Width = badge.Height = 40;
-            badge.VerticalAlignment = VerticalAlignment.Top;
-            Add(UI.Margin(UI.Row(new double[] { 40, -1 }, badge, UI.Margin(UI.Wrap(body, 13.5, UI.Text), 14, 2, 0, 0)), 0, 12));
+            string tone = warning ? UI.Amber : UI.Sub;
+            Add(UI.Margin(UI.Row(new double[] { 0, -1 },
+                UI.Margin(UI.Glyph(warning ? "warn" : "info", 17, tone, 1.65), 0, 2, 12, 0),
+                UI.Wrap(body, 13, UI.Text)), 0, 8));
             Footer(action, Accept, null, false, false, true);
         }
     }
 
     internal sealed class SequenceBox : Grid
     {
-        private readonly Border ring, pad, counterBox;
+        private readonly Border ring, pad;
         private readonly StackPanel slots = UI.H();
         private readonly TextBlock prompt = UI.T("", 11.5, UI.Muted);
-        private readonly TextBlock count = UI.Mono("", 11, UI.Sub, true);
+        private readonly TextBlock count = UI.T("", 11, UI.Muted, false);
         private readonly int max;
         private readonly bool prefixStyle;
         internal string Prefix = "";
@@ -151,22 +161,25 @@ namespace HD2Call
         {
             max = limit;
             this.prefixStyle = prefixStyle;
-            pad = UI.Box(null, UI.Input, 7, UI.LineStrong);
-            pad.Focusable = true;
-            pad.Height = 48;
-            pad.Cursor = Cursors.IBeam;
+            pad = new Border {
+                Background = UI.B(UI.Input),
+                BorderBrush = UI.B("#18FFFFFF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Focusable = true,
+                Height = 44,
+                Cursor = Cursors.IBeam,
+                SnapsToDevicePixels = true
+            };
 
             ring = new Border {
-                BorderBrush = UI.B(UI.Gold),
+                BorderBrush = UI.B("#28FFFFFF"),
                 BorderThickness = new Thickness(1.5),
                 CornerRadius = new CornerRadius(8.5),
                 Margin = new Thickness(-1.5),
                 Opacity = 0,
                 IsHitTestVisible = false
             };
-
-            counterBox = UI.Box(UI.Margin(count, 7, 2, 7, 2), "#171A1F", 5, UI.Line);
-            counterBox.VerticalAlignment = VerticalAlignment.Center;
 
             prompt.Margin = new Thickness(8, 0, 8, 0);
             prompt.HorizontalAlignment = HorizontalAlignment.Right;
@@ -179,25 +192,25 @@ namespace HD2Call
                 Child = slots
             };
 
-            pad.Child = UI.Margin(UI.Row(new double[] { -1, 0, 0 }, slotsView, prompt, UI.Margin(counterBox, 6, 0, 0)), 10, 0, 10);
+            pad.Child = UI.Margin(UI.Row(new double[] { -1, 0, 0 }, slotsView, prompt, UI.Margin(count, 8, 0, 2)), 10, 0, 10);
 
             var padHost = new Grid();
             padHost.Children.Add(ring);
             padHost.Children.Add(pad);
 
             pad.MouseLeftButtonDown += delegate { pad.Focus(); };
-            pad.MouseEnter += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B(UI.ControlEdge); };
-            pad.MouseLeave += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B(UI.LineStrong); };
+            pad.MouseEnter += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B("#2AFFFFFF"); };
+            pad.MouseLeave += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B("#18FFFFFF"); };
             pad.GotKeyboardFocus += delegate {
-                pad.BorderBrush = UI.B(Code.Length > max ? UI.Red : UI.Gold);
-                pad.Background = UI.B("#111316");
-                UI.FadeTo(ring, 0.42, 130);
+                pad.BorderBrush = UI.B(Code.Length > max ? UI.Red : "#48FFFFFF");
+                pad.Background = UI.B("#52000000");
+                UI.FadeTo(ring, 0.55, 120);
                 Update();
             };
             pad.LostKeyboardFocus += delegate {
-                pad.BorderBrush = UI.B(Code.Length > max ? UI.Red : UI.LineStrong);
+                pad.BorderBrush = UI.B(Code.Length > max ? UI.Red : "#18FFFFFF");
                 pad.Background = UI.B(UI.Input);
-                UI.FadeTo(ring, 0, 130);
+                UI.FadeTo(ring, 0, 120);
                 Update();
             };
 
@@ -239,12 +252,12 @@ namespace HD2Call
                 UI.Shake(pad, 3, 100);
             };
 
-            var clear = UI.IconBtn("reset", "清空录入", null, 16);
-            clear.Click += delegate { UI.Pop(clear, 0.82, 120); Suffix = ""; pad.Focus(); Update(); };
-            clear.Width = 34;
-            clear.Height = 34;
+            var clear = UI.IconBtn("reset", "清空录入", null, 14, UI.Muted);
+            clear.Click += delegate { UI.Pop(clear, 0.86, 110); Suffix = ""; pad.Focus(); Update(); };
+            clear.Width = 32;
+            clear.Height = 32;
 
-            Children.Add(UI.Row(new double[] { -1, 0 }, padHost, UI.Margin(clear, 7)));
+            Children.Add(UI.Row(new double[] { -1, 0 }, padHost, UI.Margin(clear, 6)));
             Update();
         }
         internal void Update(bool animateLast = false)
@@ -254,8 +267,8 @@ namespace HD2Call
             bool overflow = current.Length > max;
             slots.Children.Clear();
 
-            const double capSize = 26;
-            const double gap = 4.5;
+            const double capSize = 24;
+            const double gap = 4;
 
             for (int i = 0; i < Prefix.Length; i++)
             {
@@ -268,8 +281,8 @@ namespace HD2Call
             {
                 var sep = new Border {
                     Width = 1,
-                    Height = 18,
-                    Background = UI.B(UI.LineStrong),
+                    Height = 16,
+                    Background = UI.B("#1FFFFFFF"),
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(1, 0, gap + 1, 0)
                 };
@@ -279,7 +292,7 @@ namespace HD2Call
             for (int i = 0; i < Suffix.Length; i++)
             {
                 var cap = UI.Keycap(Suffix[i], prefixStyle ? KeycapState.Prefix : KeycapState.Idle, capSize);
-                if (animateLast && i == Suffix.Length - 1) UI.Pop(cap, 0.80, 115);
+                if (animateLast && i == Suffix.Length - 1) UI.Pop(cap, 0.84, 110);
                 bool hasNext = Prefix.Length + i < current.Length - 1 || Prefix.Length + i < max - 1;
                 slots.Children.Add(UI.Margin(cap, 0, 0, hasNext ? gap : 0));
             }
@@ -287,25 +300,51 @@ namespace HD2Call
             for (int i = current.Length; i < max; i++)
             {
                 bool isCursor = focused && i == current.Length;
-                var slot = new Rectangle {
-                    Width = capSize,
-                    Height = capSize,
-                    RadiusX = 4.5,
-                    RadiusY = 4.5,
-                    Stroke = isCursor ? UI.Alpha(UI.Gold, 165) : UI.B(focused ? "#2E3C52" : "#2A3038"),
-                    StrokeThickness = 1,
-                    StrokeDashArray = new DoubleCollection { 2.5, 2.5 },
-                    Fill = UI.B(isCursor ? "#131B26" : "#0F1216"),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    SnapsToDevicePixels = true
-                };
-                slots.Children.Add(UI.Margin(slot, 0, 0, i < max - 1 ? gap : 0));
+                FrameworkElement slotEl;
+                if (isCursor)
+                {
+                    slotEl = new Border {
+                        Width = capSize,
+                        Height = capSize,
+                        CornerRadius = new CornerRadius(5),
+                        BorderBrush = UI.B("#B8FFFFFF"),
+                        BorderThickness = new Thickness(1),
+                        Background = UI.B("#14FFFFFF"),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        SnapsToDevicePixels = true,
+                        Child = new Border {
+                            Width = 10,
+                            Height = 1.5,
+                            CornerRadius = new CornerRadius(1),
+                            Background = UI.B("#D8FFFFFF"),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Bottom,
+                            Margin = new Thickness(0, 0, 0, 4)
+                        }
+                    };
+                }
+                else
+                {
+                    slotEl = new Rectangle {
+                        Width = capSize,
+                        Height = capSize,
+                        RadiusX = 5,
+                        RadiusY = 5,
+                        Stroke = UI.B(focused ? "#22FFFFFF" : "#14FFFFFF"),
+                        StrokeThickness = 1,
+                        StrokeDashArray = new DoubleCollection { 2.5, 2.5 },
+                        Fill = UI.B("#06FFFFFF"),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        SnapsToDevicePixels = true
+                    };
+                }
+                slots.Children.Add(UI.Margin(slotEl, 0, 0, i < max - 1 ? gap : 0));
             }
 
             if (Suffix == "")
             {
                 prompt.Text = focused ? (max >= 8 ? "按 WASD 录入 · 退格撤回" : "按 WASD") : "点击录入";
-                prompt.Foreground = UI.B(focused ? UI.Gold : UI.Muted);
+                prompt.Foreground = UI.B(focused ? UI.Sub : UI.Muted);
                 prompt.Visibility = Visibility.Visible;
             }
             else
@@ -318,16 +357,12 @@ namespace HD2Call
             if (overflow)
             {
                 count.Foreground = UI.B(UI.Red);
-                counterBox.BorderBrush = UI.Alpha(UI.Red, 150);
-                counterBox.Background = UI.Alpha(UI.Red, 28);
                 pad.BorderBrush = UI.B(UI.Red);
             }
             else
             {
-                count.Foreground = UI.B(focused && current.Length > 0 ? UI.Gold : UI.Sub);
-                counterBox.BorderBrush = UI.B(focused && current.Length > 0 ? "#3B5274" : UI.Line);
-                counterBox.Background = UI.B(focused && current.Length > 0 ? "#17202E" : "#171A1F");
-                pad.BorderBrush = UI.B(focused ? UI.Gold : (pad.IsMouseOver ? UI.ControlEdge : UI.LineStrong));
+                count.Foreground = UI.B(focused && current.Length > 0 ? UI.Sub : UI.Muted);
+                pad.BorderBrush = UI.B(focused ? "#48FFFFFF" : (pad.IsMouseOver ? "#2AFFFFFF" : "#18FFFFFF"));
             }
 
             if (Changed != null) Changed();
@@ -410,13 +445,13 @@ namespace HD2Call
         private readonly ComboBox kind, category, system;
         private readonly KeyCapture capture = new KeyCapture(false);
         private readonly StackPanel targetSlot = UI.V();
-        private readonly TextBlock targetLabel = UI.T("", 12, UI.Sub, true);
-        private readonly Border hintDot = UI.Dot(UI.Sub, 6);
-        private readonly TextBlock hint = UI.T("", 12, UI.Sub);
+        private readonly TextBlock targetLabel = UI.T("", 12, UI.Sub, false);
+        private readonly Border hintDot = UI.Dot(UI.Muted, 5.5);
+        private readonly TextBlock hint = UI.T("", 11.5, UI.Muted);
         private readonly ContentControl iconPreview = new ContentControl { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         private readonly WrapPanel suggestItems = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock suggestStatus = UI.Wrap("", 11.5, UI.Sub);
-        private readonly TextBlock suggestPage = UI.Mono("", 11, "#7F9CA3", true);
+        private readonly TextBlock suggestPage = UI.T("", 11, UI.Muted, false);
         private readonly Border suggestPanel;
         private readonly Button suggestToggle, suggestMore;
         private readonly Dictionary<string, string> targetDrafts = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -428,12 +463,13 @@ namespace HD2Call
         private string suggestedForCode;
         private bool suggestOpen, applyingSuggestion;
         private bool changedName, updatingName, ready;
-        private const double CollapsedHeight = 662;
+        private const double CollapsedHeight = 612;
+        private const double ExpandedHeight = 692;
         internal Entry Result { get { return item; } }
         private Category Selected { get { return lib.Groups[category.SelectedIndex]; } }
         private string Type { get { return Rules.Kinds[kind.SelectedIndex]; } }
         internal Editor(Library library, string group, Entry existing = null, FoundApp found = null) :
-            base(existing == null ? "添加战备" : "编辑战备", 576, CollapsedHeight)
+            base(existing == null ? "添加战备" : "编辑战备", 564, CollapsedHeight)
         {
             lib = library;
             item = existing ?? new Entry { Group = group ?? lib.Groups[0].Id };
@@ -485,10 +521,9 @@ namespace HD2Call
             seq.Suffix = item.Code.Length >= seq.Prefix.Length ? item.Code.Substring(seq.Prefix.Length) : "";
             seq.Changed += Check;
 
-            // Compact identity header: clickable 44x44 live icon preview + Name + Category
             var iconBtn = UI.Btn(iconPreview, BrowseIcon, "bare");
-            iconBtn.Width = 44;
-            iconBtn.Height = 44;
+            iconBtn.Width = 42;
+            iconBtn.Height = 42;
             iconBtn.VerticalAlignment = VerticalAlignment.Bottom;
             iconBtn.ToolTip = "点击更换自定义图标（也可拖入图片或程序）";
             AutomationProperties.SetName(iconBtn, "更换自定义图标");
@@ -502,42 +537,44 @@ namespace HD2Call
             AttachTargetDrop(target);
             AttachTargetDrop(this);
 
-            var identityRow = UI.Row(new double[] { 44, -1 },
+            var identityRow = UI.Row(new double[] { 42, -1 },
                 iconBtn,
                 UI.Margin(Pair(Label("战备名称", name, 0, 5), Label("所属分类", category, 0, 5)), 12));
 
-            // Middle highlighted Direction Sequence section
             suggestToggle = BuildSuggestToggle();
             var seqHeader = UI.Margin(UI.Row(new double[] { -1, 0 }, SectionTitle("方向指令", 0, 0), suggestToggle), 0, 0, 0, 7);
             hint.TextWrapping = TextWrapping.Wrap;
             hintDot.VerticalAlignment = VerticalAlignment.Top;
             hintDot.Margin = new Thickness(0, 5, 0, 0);
-            var hintRow = UI.Margin(UI.Row(new double[] { 13, -1 }, hintDot, hint), 2, 7, 0, 0);
+            var hintRow = UI.Margin(UI.Row(new double[] { 12, -1 }, hintDot, hint), 2, 7, 0, 0);
             suggestPanel = BuildSuggestPanel(out suggestMore);
 
-            // Optional icon path row
-            var reset = UI.IconBtn("reset", "使用默认图标", delegate { icon.Clear(); }, 15);
+            var reset = UI.IconBtn("reset", "使用默认图标", delegate { icon.Clear(); }, 14, UI.Muted);
             var iconRow = UI.Row(new double[] { -1, 0, 0 }, icon, UI.Margin(UI.Btn("浏览", BrowseIcon), 8), UI.Margin(reset, 4));
 
             Add(
                 identityRow,
-                UI.Margin(UI.Divider(UI.Line), 0, 10, 0, 8),
+                UI.Margin(UI.Divider("#10FFFFFF"), 0, 8, 0, 6),
                 seqHeader,
                 seq,
                 hintRow,
                 suggestPanel,
-                UI.Margin(UI.Divider(UI.Line), 0, 10, 0, 8),
-                SectionTitle("目标配置", 0, 2),
-                Label("操作类型", kind, 4, 5),
-                UI.Margin(targetLabel, 0, 9, 0, 5),
+                UI.Margin(UI.Divider("#10FFFFFF"), 0, 8, 0, 6),
+                SectionTitle("目标配置", 0, 1),
+                Label("操作类型", kind, 3, 3),
+                UI.Margin(targetLabel, 0, 5, 0, 3),
                 targetSlot,
-                UI.Margin(UI.Divider(UI.Line), 0, 10, 0, 8),
-                SectionTitle("可选信息", 0, 2),
-                Label("描述（可选）", note, 4, 5),
-                Label("自定义图标（可选）", iconRow, 9, 5)
+                UI.Margin(UI.Divider("#10FFFFFF"), 0, 8, 0, 6),
+                SectionTitle("可选信息", 0, 1),
+                Label("描述（可选）", note, 3, 3),
+                Label("自定义图标（可选）", iconRow, 5, 0)
             );
 
             Footer("保存战备", Save);
+            Loaded += delegate {
+                if (suggestOpen) AdjustEditorHeight(true);
+                ClampTopToWorkArea();
+            };
             RefreshType();
             RefreshIcon();
             seq.Update();
@@ -602,19 +639,19 @@ namespace HD2Call
                 Target = Type == "system" ? Rules.Commands[system.SelectedIndex] : Type == "keys" ? capture.Value : target.Text.Trim().Trim('"'),
                 IconPath = icon.Text.Trim().Trim('"')
             };
-            var visual = UI.EntryIcon(preview, 44);
+            var visual = UI.EntryIcon(preview, 42);
             iconPreview.Content = visual;
-            if (ready) UI.Pop(visual, 0.86, 130);
+            if (ready) UI.Pop(visual, 0.88, 120);
         }
         private Button BuildSuggestToggle()
         {
-            suggestToggleLabel = UI.T("推荐指令", 11.5, "#A8C6ED", true);
-            suggestToggleChevron = UI.Glyph("chevron", 10.5, "#8FB4E6", 2.0);
+            suggestToggleLabel = UI.T("推荐指令", 11.5, UI.Sub, false);
+            suggestToggleChevron = UI.Glyph("chevron", 10, UI.Muted, 1.8);
             suggestToggleChevron.RenderTransformOrigin = new Point(0.5, 0.5);
             suggestToggleChevron.RenderTransform = new RotateTransform(90);
             var btn = UI.Btn(UI.H(suggestToggleLabel, UI.Margin(suggestToggleChevron, 5, 0, 0, 0)), ToggleSuggestions, "suggest-toggle");
-            btn.Height = 25;
-            btn.Padding = new Thickness(10, 0, 8, 0);
+            btn.Height = 24;
+            btn.Padding = new Thickness(9, 0, 7, 0);
             btn.ToolTip = "按需展开当前分类的可用后缀推荐";
             AutomationProperties.SetName(btn, "推荐指令");
             btn.MouseEnter += delegate { UpdateSuggestToggleVisual(btn, true); };
@@ -626,35 +663,35 @@ namespace HD2Call
         {
             if (suggestOpen)
             {
-                btn.Background = UI.Alpha(UI.Mint, hovered ? (byte)40 : (byte)28);
-                btn.BorderBrush = UI.Alpha(UI.Mint, hovered ? (byte)138 : (byte)102);
-                suggestToggleLabel.Foreground = UI.B("#A5DEC6");
+                btn.Background = UI.B(hovered ? "#1EFFFFFF" : "#14FFFFFF");
+                btn.BorderBrush = UI.B(hovered ? "#34FFFFFF" : "#24FFFFFF");
+                suggestToggleLabel.Foreground = UI.B(UI.Text);
                 suggestToggleChevron.RenderTransform = new RotateTransform(-90);
             }
             else
             {
-                btn.Background = UI.Alpha(UI.Gold, hovered ? (byte)36 : (byte)24);
-                btn.BorderBrush = UI.Alpha(UI.Gold, hovered ? (byte)122 : (byte)82);
-                suggestToggleLabel.Foreground = UI.B("#A8C6ED");
+                btn.Background = UI.B(hovered ? "#14FFFFFF" : "#0BFFFFFF");
+                btn.BorderBrush = UI.B(hovered ? "#28FFFFFF" : "#18FFFFFF");
+                suggestToggleLabel.Foreground = UI.B(hovered ? UI.Text : UI.Sub);
                 suggestToggleChevron.RenderTransform = new RotateTransform(90);
             }
         }
         private static Button BuildSuggestAction(string text, string color, bool bordered, Action click)
         {
-            var label = UI.T(text, 11.5, color, true);
+            var label = UI.T(text, 11, color, false);
             var btn = UI.Btn(label, click, "suggest-action");
-            btn.Height = 23;
+            btn.Height = 22;
             btn.Padding = new Thickness(8, 0, 8, 0);
             btn.Background = Brushes.Transparent;
-            btn.BorderBrush = bordered ? UI.B("#2F4850") : Brushes.Transparent;
+            btn.BorderBrush = bordered ? UI.B("#1CFFFFFF") : Brushes.Transparent;
             btn.MouseEnter += delegate {
-                btn.Background = UI.Alpha("#56A896", 24);
-                btn.BorderBrush = bordered ? UI.B("#4E787F") : UI.B("#2F4850");
+                btn.Background = UI.B("#12FFFFFF");
+                btn.BorderBrush = bordered ? UI.B("#30FFFFFF") : Brushes.Transparent;
                 label.Foreground = UI.B(UI.Text);
             };
             btn.MouseLeave += delegate {
                 btn.Background = Brushes.Transparent;
-                btn.BorderBrush = bordered ? UI.B("#2F4850") : Brushes.Transparent;
+                btn.BorderBrush = bordered ? UI.B("#1CFFFFFF") : Brushes.Transparent;
                 label.Foreground = UI.B(color);
             };
             AutomationProperties.SetName(btn, text);
@@ -663,16 +700,16 @@ namespace HD2Call
         private Border BuildSuggestPanel(out Button moreButton)
         {
             suggestStatus.LineHeight = 17;
-            moreButton = BuildSuggestAction("换一组", "#94C8CE", true, NextSuggestionPage);
+            moreButton = BuildSuggestAction("换一组", UI.Sub, true, NextSuggestionPage);
             var closeButton = BuildSuggestAction("收起", UI.Muted, false, CloseSuggestions);
             var header = UI.Row(new double[] { 0, 0, -1, 0, 0 },
-                UI.T("推荐后缀", 11.5, "#8AB3B8", true),
+                UI.T("推荐后缀", 11, UI.Muted, false),
                 UI.Margin(suggestPage, 7, 0, 0, 0),
                 null,
                 UI.Margin(moreButton, 0, 0, 6, 0),
                 closeButton);
-            var body = UI.V(header, UI.Margin(suggestItems, 0, 7, 0, 0), UI.Margin(suggestStatus, 0, 6, 0, 0));
-            var panel = UI.BoxBrush(UI.Margin(body, 11, 8, 11, 8), UI.B("#11181C"), 7, UI.B("#2B4148"));
+            var body = UI.V(header, UI.Margin(suggestItems, 0, 6, 0, 0), UI.Margin(suggestStatus, 0, 5, 0, 0));
+            var panel = UI.BoxBrush(UI.Margin(body, 11, 7, 11, 7), UI.B("#0AFFFFFF"), 7, UI.B("#18FFFFFF"));
             panel.Margin = new Thickness(0, 8, 0, 0);
             panel.Visibility = Visibility.Collapsed;
             return panel;
@@ -681,23 +718,22 @@ namespace HD2Call
         {
             var caps = UI.H();
             for (int i = 0; i < suffix.Length; i++)
-                caps.Children.Add(UI.Margin(UI.Keycap(suffix[i], KeycapState.Idle, 17), 0, 0, i == suffix.Length - 1 ? 0 : 2));
+                caps.Children.Add(UI.Margin(UI.Keycap(suffix[i], KeycapState.Idle, 17), 0, 0, i == suffix.Length - 1 ? 0 : 2.5));
             var btn = UI.Btn(caps, delegate { ApplySuggestion(suffix); }, "suggestion");
-            // The first click replaces this chip. Don't select its replacement on double-click.
             btn.PreviewMouseDoubleClick += delegate(object sender, MouseButtonEventArgs e) {
                 if (e.ChangedButton == MouseButton.Left) e.Handled = true;
             };
-            btn.Height = 29;
-            btn.MinWidth = 44;
+            btn.Height = 28;
+            btn.MinWidth = 42;
             btn.Padding = new Thickness(8, 0, 8, 0);
             btn.Margin = new Thickness(0, 0, 7, 6);
-            btn.Background = UI.B("#162127");
-            btn.BorderBrush = UI.B("#324E57");
+            btn.Background = UI.B("#0DFFFFFF");
+            btn.BorderBrush = UI.B("#1AFFFFFF");
             string arrows = Keys.Arrows(suffix);
             btn.ToolTip = arrows + "  ·  " + suffix + "\n点击填入后续方向";
             AutomationProperties.SetName(btn, "推荐后缀 " + arrows + " " + suffix);
-            btn.MouseEnter += delegate { btn.Background = UI.B("#1C2C33"); btn.BorderBrush = UI.B("#56A896"); };
-            btn.MouseLeave += delegate { btn.Background = UI.B("#162127"); if (!btn.IsKeyboardFocused) btn.BorderBrush = UI.B("#324E57"); };
+            btn.MouseEnter += delegate { btn.Background = UI.B("#1AFFFFFF"); btn.BorderBrush = UI.B("#32FFFFFF"); };
+            btn.MouseLeave += delegate { btn.Background = UI.B("#0DFFFFFF"); if (!btn.IsKeyboardFocused) btn.BorderBrush = UI.B("#1AFFFFFF"); };
             return btn;
         }
         private void ToggleSuggestions()
@@ -723,10 +759,20 @@ namespace HD2Call
         }
         private void AdjustEditorHeight(bool expanded)
         {
-            if (!IsLoaded) return;
             double maxH = SystemParameters.WorkArea.Height - 24;
-            double targetH = expanded ? Math.Min(764, maxH) : Math.Min(CollapsedHeight, maxH);
+            double targetH = expanded ? Math.Min(ExpandedHeight, maxH) : Math.Min(CollapsedHeight, maxH);
             Height = targetH;
+            ClampTopToWorkArea();
+        }
+        private void ClampTopToWorkArea()
+        {
+            if (Double.IsNaN(Top) || Double.IsNaN(Left)) return;
+            Rect work = SystemParameters.WorkArea;
+            double w = ActualWidth > 0 ? ActualWidth : Width;
+            Rect current = new Rect(Left, Top, w, Height);
+            if (!current.IntersectsWith(work)) return;
+            if (Top + Height > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
+            if (Top < work.Top) Top = work.Top;
         }
         private void NextSuggestionPage()
         {
@@ -771,7 +817,7 @@ namespace HD2Call
                     ? "当前分类前缀不可用，请先在分类设置中修正。"
                     : "当前分类前缀不可用：" + reason + " 请先在分类设置中修正。";
                 suggestStatus.Foreground = UI.B(UI.Amber);
-                inner.Margin = new Thickness(11, 8, 11, 8);
+                inner.Margin = new Thickness(11, 7, 11, 7);
                 return;
             }
             if (suggestions.Count == 0)
@@ -785,7 +831,7 @@ namespace HD2Call
                     ? "当前分类前缀已被现有指令占用，暂无其他可用组合。"
                     : "当前分类没有其他可用组合。";
                 suggestStatus.Foreground = UI.B(UI.Sub);
-                inner.Margin = new Thickness(11, 8, 11, 8);
+                inner.Margin = new Thickness(11, 7, 11, 7);
                 return;
             }
 
@@ -798,7 +844,7 @@ namespace HD2Call
                 suggestPage.Text = (suggestOffset / 3 + 1) + " / " + ((suggestions.Count + 2) / 3);
             foreach (string suffix in suggestions.Skip(suggestOffset).Take(3))
                 suggestItems.Children.Add(BuildSuggestionChip(suffix));
-            inner.Margin = new Thickness(11, 8, 11, 2);
+            inner.Margin = new Thickness(11, 7, 11, 1);
         }
         private void SetPrefix()
         {
@@ -810,14 +856,13 @@ namespace HD2Call
         private void Check()
         {
             string problem = Rules.CheckCode(lib.Entries, item.Id, seq.Code, seq.Prefix);
-            string color = seq.Suffix == "" ? UI.Sub : problem == null ? UI.Mint : UI.Red;
+            string color = seq.Suffix == "" ? UI.Muted : problem == null ? UI.Mint : UI.Red;
             hint.Text = seq.Suffix == ""
-                ? (seq.Prefix != "" ? "雾蓝色为固定分类前缀。只需录入展开后要按的方向。" : "请先为这个分类设置前缀。")
+                ? (seq.Prefix != "" ? "浅灰键为固定分类前缀，只需录入后续方向。" : "请先为这个分类设置前缀。")
                 : problem ?? "指令可用";
             hint.Foreground = UI.B(color);
             hintDot.Background = UI.B(color);
             message.Text = "";
-            // Focus changes also fire Changed. Keep the button under the pointer alive.
             if (ready && suggestOpen && seq.Code != suggestedForCode) RefreshSuggestions(!applyingSuggestion);
         }
         private void Suggest(string text)
@@ -891,7 +936,7 @@ namespace HD2Call
         private readonly StackPanel palette = UI.H();
         private readonly ContentControl preview = new ContentControl();
         private string color;
-        internal GroupEditor(Library library, Category group) : base(group == null ? "添加分类" : "编辑分类", 476, 512)
+        internal GroupEditor(Library library, Category group) : base(group == null ? "添加分类" : "编辑分类", 464, 492)
         {
             lib = library;
             Group = group ?? new Category { Color = UI.CategoryPalette[library.Groups.Count % UI.CategoryPalette.Length] };
@@ -907,23 +952,19 @@ namespace HD2Call
             Paint();
             UpdatePreview();
 
-            var noteRow = UI.Margin(UI.Row(new double[] { 2, -1 },
-                new Border { Background = UI.B(UI.Gold), CornerRadius = new CornerRadius(1) },
-                UI.Margin(UI.Wrap("输入前缀后自动展开此分类。用 WASD 录入 1～7 个方向。修改前缀会同步更新本组指令，保留后续方向。", 12, UI.Muted), 10, 0, 0, 0)), 0, 14);
-
             Add(
                 UI.Margin(preview, 0, 2, 0, 4),
-                UI.Margin(UI.Divider(UI.Line), 0, 12, 0, 6),
+                UI.Margin(UI.Divider("#10FFFFFF"), 0, 12, 0, 6),
                 Label("分类名称", name),
                 Label("分类颜色", palette, 12, 6),
                 Label("固定分类前缀（必填）", seq, 12, 6),
-                noteRow
+                UI.Margin(UI.Wrap("输入前缀后自动展开此分类，用 WASD 录入 1～7 个方向。修改前缀会同步更新本组指令。", 11.5, UI.Muted), 0, 12)
             );
 
             Button del = null;
             if (group != null)
             {
-                del = UI.Btn(UI.H(UI.Glyph("trash", 14, UI.Red), UI.Margin(UI.T("删除分类", 13, UI.Red), 6)), delegate {
+                del = UI.Btn(UI.H(UI.Glyph("trash", 13, UI.Red, 1.6), UI.Margin(UI.T("删除分类", 12.5, UI.Red), 6)), delegate {
                     if (lib.Groups.Count == 1) { Warn("至少保留一个分类。"); return; }
                     if (lib.Entries.Any(e => e.Group == group.Id)) { Warn("请先将此分类下的战备移至其他分类或删除。"); return; }
                     var prompt = new ConfirmSheet("删除分类", "确定删除「" + Group.Name + "」吗？", "删除") { Owner = this };
@@ -936,16 +977,14 @@ namespace HD2Call
         private void UpdatePreview(bool pulse = false)
         {
             string display = String.IsNullOrWhiteSpace(name.Text) ? "新分类预览" : name.Text.Trim();
-            var bar = new Border { Width = 3, Height = 22, CornerRadius = new CornerRadius(1.5), Background = UI.B(color), VerticalAlignment = VerticalAlignment.Center };
-            var badge = UI.BoxBrush(UI.Glyph("folder", 16, color, 1.95), UI.Alpha(color, 34), 7, UI.Alpha(color, 84));
-            badge.Width = badge.Height = 30;
+            var dot = UI.Dot(color, 7);
             FrameworkElement keys = seq.Code.Length > 0
-                ? (FrameworkElement)new Viewbox { Child = UI.Sequence(seq.Code, seq.Code.Length, 22), MaxWidth = 148, StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Center }
+                ? (FrameworkElement)new Viewbox { Child = UI.Sequence(seq.Code, seq.Code.Length, 20), MaxWidth = 148, StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Center }
                 : UI.T("未录入前缀", 11.5, UI.Muted);
-            var line = UI.Row(new double[] { 9, 32, -1, 0 }, bar, badge, UI.Margin(UI.T(display, 14, UI.Text, true), 10, 0, 8), keys);
-            var card = UI.BoxBrush(UI.Margin(line, 10, 10, 12, 10), UI.B("#121519"), 8, UI.Alpha(color, 76));
+            var line = UI.Row(new double[] { 0, -1, 0 }, dot, UI.Margin(UI.T(display, 13.5, UI.Text, true), 10, 0, 8), keys);
+            var card = UI.BoxBrush(UI.Margin(line, 14, 11, 12, 11), UI.B("#0AFFFFFF"), 8, UI.B("#18FFFFFF"));
             preview.Content = card;
-            if (pulse) { UI.Pop(badge, 0.84, 130); UI.GrowY(bar, 130); }
+            if (pulse) UI.Pop(dot, 0.72, 120);
         }
         private void Paint(bool animateActive = false)
         {
@@ -953,18 +992,18 @@ namespace HD2Call
             foreach (string hex in UI.CategoryPalette)
             {
                 bool active = String.Equals(color, hex, StringComparison.OrdinalIgnoreCase);
-                var inner = UI.Box(active ? UI.Glyph("check", 12, "#0D1117", 2.8) : null, hex, 12);
-                inner.Width = inner.Height = 22;
-                var ring = UI.BoxBrush(inner, Brushes.Transparent, 16, active ? UI.B(hex) : Brushes.Transparent);
+                var inner = UI.Box(null, hex, 10);
+                inner.Width = inner.Height = 18;
+                var ring = UI.BoxBrush(inner, Brushes.Transparent, 14, active ? UI.B("#D8FFFFFF") : Brushes.Transparent);
                 ring.BorderThickness = new Thickness(active ? 1.5 : 0);
-                ring.Padding = new Thickness(2.5);
-                ring.Width = ring.Height = 30;
-                if (active && animateActive) UI.Pop(ring, 0.80, 140);
+                ring.Padding = new Thickness(3);
+                ring.Width = ring.Height = 28;
+                if (active && animateActive) UI.Pop(ring, 0.84, 130);
                 var picked = hex;
                 var b = UI.Btn(ring, delegate { color = picked; Paint(true); UpdatePreview(true); }, "bare");
-                b.Width = 32;
-                b.Height = 32;
-                palette.Children.Add(UI.Margin(b, 0, 0, 8));
+                b.Width = 30;
+                b.Height = 30;
+                palette.Children.Add(UI.Margin(b, 0, 0, 7));
             }
         }
         private void Save()

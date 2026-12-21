@@ -4,20 +4,20 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style TargetType="ToolTip">
-        <Setter Property="Background" Value="#1B1F24"/>
-        <Setter Property="BorderBrush" Value="#3E454D"/>
-        <Setter Property="Foreground" Value="#F2F1E9"/>
-        <Setter Property="Padding" Value="10,7"/>
+        <Setter Property="Background" Value="#EC15171C"/>
+        <Setter Property="BorderBrush" Value="#24FFFFFF"/>
+        <Setter Property="Foreground" Value="#F2F4F8"/>
+        <Setter Property="Padding" Value="10,6"/>
         <Setter Property="FontSize" Value="12"/>
-        <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"/>
         <Setter Property="HasDropShadow" Value="False"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">
                     <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}" Margin="4">
+                            BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}" Margin="5">
                         <Border.Effect>
-                            <DropShadowEffect Color="#000000" BlurRadius="12" ShadowDepth="3" Opacity="0.5"/>
+                            <DropShadowEffect Color="#000000" BlurRadius="14" ShadowDepth="4" Opacity="0.48"/>
                         </Border.Effect>
                         <ContentPresenter/>
                     </Border>
@@ -26,13 +26,13 @@
         </Setter>
     </Style>
     <Style TargetType="Button">
-        <Setter Property="Background" Value="#1A1E23"/>
-        <Setter Property="Foreground" Value="#F2F1E9"/>
-        <Setter Property="BorderBrush" Value="#383F47"/>
+        <Setter Property="Background" Value="#10FFFFFF"/>
+        <Setter Property="Foreground" Value="#E8ECF2"/>
+        <Setter Property="BorderBrush" Value="#1AFFFFFF"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Height" Value="36"/>
-        <Setter Property="FontSize" Value="13"/>
-        <Setter Property="Padding" Value="14,0"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Padding" Value="13,0"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -41,14 +41,14 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="base" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}"
-                            BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="6" SnapsToDevicePixels="True"
+                            BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="7" SnapsToDevicePixels="True"
                             RenderTransformOrigin="0.5,0.5">
                         <Border.RenderTransform>
                             <ScaleTransform x:Name="pressScale" ScaleX="1" ScaleY="1"/>
                         </Border.RenderTransform>
                         <Grid>
-                            <Border x:Name="shine" CornerRadius="5" Background="#EBF3FF" Opacity="0"/>
-                            <Border x:Name="shade" CornerRadius="5" Background="#000000" Opacity="0"/>
+                            <Border x:Name="shine" CornerRadius="6" Background="#FFFFFF" Opacity="0"/>
+                            <Border x:Name="shade" CornerRadius="6" Background="#000000" Opacity="0"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                         </Grid>
@@ -58,14 +58,14 @@
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="shine" Storyboard.TargetProperty="Opacity" To="0.09" Duration="0:0:0.11"/>
+                                        <DoubleAnimation Storyboard.TargetName="shine" Storyboard.TargetProperty="Opacity" To="0.06" Duration="0:0:0.10"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
                             <Trigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="shine" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.14"/>
+                                        <DoubleAnimation Storyboard.TargetName="shine" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.13"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.ExitActions>
@@ -73,47 +73,64 @@
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsMouseOver" Value="True"/>
-                                <Condition Property="Tag" Value="close"/>
+                                <Condition Property="Tag" Value="primary"/>
                             </MultiTrigger.Conditions>
-                            <Setter TargetName="base" Property="Background" Value="#C93B43"/>
-                            <Setter TargetName="base" Property="BorderBrush" Value="#E0555E"/>
+                            <Setter TargetName="base" Property="Background" Value="#FFFFFF"/>
+                            <Setter TargetName="base" Property="BorderBrush" Value="#FFFFFF"/>
                         </MultiTrigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsMouseOver" Value="True"/>
                                 <Condition Property="Tag" Value="normal"/>
                             </MultiTrigger.Conditions>
-                            <Setter TargetName="base" Property="BorderBrush" Value="#657078"/>
+                            <Setter TargetName="base" Property="BorderBrush" Value="#2DFFFFFF"/>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="Tag" Value="danger"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="base" Property="Background" Value="#46E57373"/>
+                            <Setter TargetName="base" Property="BorderBrush" Value="#8CE57373"/>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="Tag" Value="close"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="base" Property="Background" Value="#C43E46"/>
+                            <Setter TargetName="base" Property="BorderBrush" Value="#C43E46"/>
+                            <Setter Property="Foreground" Value="#FFFFFF"/>
                         </MultiTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="base" Property="BorderBrush" Value="#7CA5DE"/>
+                            <Setter TargetName="base" Property="BorderBrush" Value="#66FFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="0:0:0.06"/>
-                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.06"/>
-                                        <DoubleAnimation Storyboard.TargetName="shade" Storyboard.TargetProperty="Opacity" To="0.16" Duration="0:0:0.06"/>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleX" To="0.98" Duration="0:0:0.06"/>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleY" To="0.98" Duration="0:0:0.06"/>
+                                        <DoubleAnimation Storyboard.TargetName="shade" Storyboard.TargetProperty="Opacity" To="0.14" Duration="0:0:0.06"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
                             <Trigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.12">
-                                            <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.3"/></DoubleAnimation.EasingFunction>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.11">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                                         </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.12">
-                                            <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.3"/></DoubleAnimation.EasingFunction>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.11">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                                         </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.11"/>
+                                        <DoubleAnimation Storyboard.TargetName="shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.10"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.38"/>
+                            <Setter Property="Opacity" Value="0.34"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -121,50 +138,50 @@
         </Setter>
     </Style>
     <Style TargetType="TextBox">
-        <Setter Property="Background" Value="#0A0C0E"/>
-        <Setter Property="BorderBrush" Value="#485058"/>
+        <Setter Property="Background" Value="#3A000000"/>
+        <Setter Property="BorderBrush" Value="#18FFFFFF"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Foreground" Value="#F2F1E9"/>
-        <Setter Property="CaretBrush" Value="#8FB4E6"/>
-        <Setter Property="SelectionBrush" Value="#487CA5DE"/>
-        <Setter Property="FontSize" Value="13.5"/>
-        <Setter Property="Height" Value="36"/>
+        <Setter Property="Foreground" Value="#F2F4F8"/>
+        <Setter Property="CaretBrush" Value="#F2F4F8"/>
+        <Setter Property="SelectionBrush" Value="#38FFFFFF"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Height" Value="34"/>
         <Setter Property="Padding" Value="11,0"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
                     <Grid>
-                        <Border x:Name="ring" BorderBrush="#7CA5DE" BorderThickness="1.5" CornerRadius="7.5" Margin="-1.5" Opacity="0" IsHitTestVisible="False"/>
+                        <Border x:Name="ring" BorderBrush="#28FFFFFF" BorderThickness="1.5" CornerRadius="8.5" Margin="-1.5" Opacity="0" IsHitTestVisible="False"/>
                         <Border Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}"
-                                BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="6" x:Name="frame" SnapsToDevicePixels="True">
+                                BorderBrush="{TemplateBinding BorderBrush}" CornerRadius="7" x:Name="frame" SnapsToDevicePixels="True">
                             <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="frame" Property="BorderBrush" Value="#657078"/>
+                            <Setter TargetName="frame" Property="BorderBrush" Value="#2AFFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter TargetName="frame" Property="BorderBrush" Value="#7CA5DE"/>
-                            <Setter TargetName="frame" Property="Background" Value="#0E1217"/>
+                            <Setter TargetName="frame" Property="BorderBrush" Value="#48FFFFFF"/>
+                            <Setter TargetName="frame" Property="Background" Value="#52000000"/>
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="ring" Storyboard.TargetProperty="Opacity" To="0.32" Duration="0:0:0.13"/>
+                                        <DoubleAnimation Storyboard.TargetName="ring" Storyboard.TargetProperty="Opacity" To="0.55" Duration="0:0:0.12"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
                             <Trigger.ExitActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="ring" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.13"/>
+                                        <DoubleAnimation Storyboard.TargetName="ring" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12"/>
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.46"/>
+                            <Setter Property="Opacity" Value="0.40"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -172,21 +189,23 @@
         </Setter>
     </Style>
     <Style TargetType="ComboBox">
-        <Setter Property="Height" Value="36"/>
-        <Setter Property="FontSize" Value="13.5"/>
-        <Setter Property="Foreground" Value="#F2F1E9"/>
-        <Setter Property="Background" Value="#0E1013"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="#F2F4F8"/>
+        <Setter Property="Background" Value="#3A000000"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
         <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBox">
                     <Grid>
+                        <Border x:Name="focusRing" BorderBrush="#28FFFFFF" BorderThickness="1.5" CornerRadius="8.5" Margin="-1.5" Opacity="0" IsHitTestVisible="False"/>
                         <ToggleButton Focusable="False" Cursor="Hand" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="#0E1013" BorderBrush="#485058" BorderThickness="1" CornerRadius="6" x:Name="edge" SnapsToDevicePixels="True">
-                                        <Path x:Name="chev" Stroke="#A5ACA8" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                    <Border Background="#3A000000" BorderBrush="#18FFFFFF" BorderThickness="1" CornerRadius="7" x:Name="edge" SnapsToDevicePixels="True">
+                                        <Path x:Name="chev" Stroke="#8E96A4" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                               HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Data="M0,0 L4,4 8,0"
                                               RenderTransformOrigin="0.5,0.5">
                                             <Path.RenderTransform>
@@ -196,18 +215,18 @@
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="edge" Property="BorderBrush" Value="#657078"/>
-                                            <Setter TargetName="edge" Property="Background" Value="#15181C"/>
-                                            <Setter TargetName="chev" Property="Stroke" Value="#F2F1E9"/>
+                                            <Setter TargetName="edge" Property="BorderBrush" Value="#2CFFFFFF"/>
+                                            <Setter TargetName="edge" Property="Background" Value="#48000000"/>
+                                            <Setter TargetName="chev" Property="Stroke" Value="#E8ECF2"/>
                                         </Trigger>
                                         <Trigger Property="IsChecked" Value="True">
-                                            <Setter TargetName="edge" Property="BorderBrush" Value="#7CA5DE"/>
-                                            <Setter TargetName="edge" Property="Background" Value="#151920"/>
-                                            <Setter TargetName="chev" Property="Stroke" Value="#7CA5DE"/>
+                                            <Setter TargetName="edge" Property="BorderBrush" Value="#48FFFFFF"/>
+                                            <Setter TargetName="edge" Property="Background" Value="#54000000"/>
+                                            <Setter TargetName="chev" Property="Stroke" Value="#F2F4F8"/>
                                             <Trigger.EnterActions>
                                                 <BeginStoryboard>
                                                     <Storyboard>
-                                                        <DoubleAnimation Storyboard.TargetName="chevAngle" Storyboard.TargetProperty="Angle" To="180" Duration="0:0:0.15">
+                                                        <DoubleAnimation Storyboard.TargetName="chevAngle" Storyboard.TargetProperty="Angle" To="180" Duration="0:0:0.14">
                                                             <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                                                         </DoubleAnimation>
                                                     </Storyboard>
@@ -216,7 +235,7 @@
                                             <Trigger.ExitActions>
                                                 <BeginStoryboard>
                                                     <Storyboard>
-                                                        <DoubleAnimation Storyboard.TargetName="chevAngle" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.13">
+                                                        <DoubleAnimation Storyboard.TargetName="chevAngle" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.12">
                                                             <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
                                                         </DoubleAnimation>
                                                     </Storyboard>
@@ -227,38 +246,60 @@
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center" Margin="12,0,28,0"/>
+                        <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center" Margin="11,0,28,0"/>
                         <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-                            <Border MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" Background="#181C20" BorderBrush="#3E454D"
-                                    BorderThickness="1" CornerRadius="7" Padding="4" Margin="4,4,4,8" MaxHeight="240">
+                            <Border MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" Background="#EC15171C" BorderBrush="#24FFFFFF"
+                                    BorderThickness="1" CornerRadius="9" Padding="4" Margin="4,4,4,8" MaxHeight="240">
                                 <Border.Effect>
-                                    <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="5" Opacity="0.55"/>
+                                    <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="6" Opacity="0.52"/>
                                 </Border.Effect>
                                 <ScrollViewer><ItemsPresenter/></ScrollViewer>
                             </Border>
                         </Popup>
                     </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="focusRing" Storyboard.TargetProperty="Opacity" To="0.55" Duration="0:0:0.12"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="focusRing" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.40"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
     <Style TargetType="ComboBoxItem">
-        <Setter Property="Foreground" Value="#E6E5DD"/>
+        <Setter Property="Foreground" Value="#CBD2DD"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
-                    <Border Padding="9,7" Margin="0,1" Background="Transparent" CornerRadius="5" x:Name="box">
+                    <Border Padding="9,6.5" Margin="0,1" Background="Transparent" CornerRadius="5.5" x:Name="box">
                         <ContentPresenter/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="box" Property="Background" Value="#1E2B3E"/>
-                            <Setter Property="Foreground" Value="#A5C4EE"/>
+                            <Setter TargetName="box" Property="Background" Value="#1AFFFFFF"/>
+                            <Setter Property="Foreground" Value="#FFFFFF"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="box" Property="Background" Value="#252A30"/>
+                            <Setter TargetName="box" Property="Background" Value="#12FFFFFF"/>
+                            <Setter Property="Foreground" Value="#F2F4F8"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -266,27 +307,39 @@
         </Setter>
     </Style>
     <Style TargetType="CheckBox">
-        <Setter Property="Foreground" Value="#F2F1E9"/>
-        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="Foreground" Value="#E8ECF2"/>
+        <Setter Property="FontSize" Value="13"/>
         <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
-                    <StackPanel Orientation="Horizontal" Height="30">
-                        <Border x:Name="track" Width="36" Height="20" CornerRadius="10" Background="#16191D" BorderBrush="#5A636A" BorderThickness="1" VerticalAlignment="Center" SnapsToDevicePixels="True">
-                            <Border x:Name="knob" Width="14" Height="14" CornerRadius="7" Background="#A5ACA8" HorizontalAlignment="Left" Margin="2,0,2,0" VerticalAlignment="Center"/>
-                        </Border>
+                    <StackPanel Orientation="Horizontal" Height="28">
+                        <Grid Width="34" Height="18" VerticalAlignment="Center">
+                            <Border x:Name="focusRing" BorderBrush="#48FFFFFF" BorderThickness="1.5" CornerRadius="10.5" Margin="-2" Opacity="0" IsHitTestVisible="False"/>
+                            <Border x:Name="track" Width="34" Height="18" CornerRadius="9" Background="#16FFFFFF" BorderBrush="#1CFFFFFF" BorderThickness="1" VerticalAlignment="Center" SnapsToDevicePixels="True">
+                                <Border x:Name="knob" Width="12" Height="12" CornerRadius="6" Background="#9AA2B0" HorizontalAlignment="Left" Margin="2,0,0,0" VerticalAlignment="Center">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="knobSlide" X="0"/>
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Border>
+                        </Grid>
                         <ContentPresenter VerticalAlignment="Center" Margin="10,0,0,0"/>
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="track" Property="BorderBrush" Value="#89928F"/>
+                            <Setter TargetName="track" Property="BorderBrush" Value="#32FFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="track" Property="BorderBrush" Value="#55FFFFFF"/>
+                            <Setter TargetName="focusRing" Property="Opacity" Value="0.50"/>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="track" Property="Background" Value="#5E86C0"/>
-                            <Setter TargetName="track" Property="BorderBrush" Value="#78A0D8"/>
-                            <Setter TargetName="knob" Property="Background" Value="#F5F8FC"/>
-                            <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                            <Setter TargetName="track" Property="Background" Value="#ECEFF4"/>
+                            <Setter TargetName="track" Property="BorderBrush" Value="#ECEFF4"/>
+                            <Setter TargetName="knob" Property="Background" Value="#111318"/>
+                            <Setter TargetName="knob" Property="Margin" Value="18,0,0,0"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -295,49 +348,56 @@
     </Style>
     <Style TargetType="ScrollBar">
         <Setter Property="Width" Value="7"/>
+        <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Stylus.IsPressAndHoldEnabled" Value="false"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
-                    <Track IsDirectionReversed="true" x:Name="PART_Track" Margin="1,2">
-                        <Track.Thumb>
-                            <Thumb>
-                                <Thumb.Template>
-                                    <ControlTemplate TargetType="Thumb">
-                                        <Border x:Name="grip" Margin="0.5,2" Background="#383F47" CornerRadius="3" MinHeight="24"/>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="grip" Property="Background" Value="#5B646D"/>
-                                            </Trigger>
-                                            <Trigger Property="IsDragging" Value="True">
-                                                <Setter TargetName="grip" Property="Background" Value="#7CA5DE"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Thumb.Template>
-                            </Thumb>
-                        </Track.Thumb>
-                    </Track>
+                    <Border Background="{TemplateBinding Background}" CornerRadius="3" Margin="1,3,1,3">
+                        <Track IsDirectionReversed="true" x:Name="PART_Track">
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border x:Name="grip" Width="4" HorizontalAlignment="Center" Margin="0,2" Background="#22FFFFFF" CornerRadius="2" MinHeight="32"/>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="grip" Property="Width" Value="5"/>
+                                                    <Setter TargetName="grip" Property="CornerRadius" Value="2.5"/>
+                                                    <Setter TargetName="grip" Property="Background" Value="#3FFFFFFF"/>
+                                                </Trigger>
+                                                <Trigger Property="IsDragging" Value="True">
+                                                    <Setter TargetName="grip" Property="Width" Value="5"/>
+                                                    <Setter TargetName="grip" Property="CornerRadius" Value="2.5"/>
+                                                    <Setter TargetName="grip" Property="Background" Value="#5CFFFFFF"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
     <Style TargetType="ContextMenu">
-        <Setter Property="Background" Value="#14181D"/>
-        <Setter Property="BorderBrush" Value="#363E4A"/>
+        <Setter Property="Background" Value="#EC15171C"/>
+        <Setter Property="BorderBrush" Value="#24FFFFFF"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Foreground" Value="#ECEFF4"/>
-        <Setter Property="FontFamily" Value="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"/>
-        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="#F2F4F8"/>
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI"/>
+        <Setter Property="FontSize" Value="12.5"/>
         <Setter Property="HasDropShadow" Value="False"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
                     <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="4" Margin="6">
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="4" Margin="6">
                         <Border.Effect>
-                            <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="5" Opacity="0.58"/>
+                            <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="6" Opacity="0.54"/>
                         </Border.Effect>
                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
                     </Border>
@@ -346,16 +406,16 @@
         </Setter>
     </Style>
     <Style TargetType="MenuItem">
-        <Setter Property="Foreground" Value="#ECEFF4"/>
+        <Setter Property="Foreground" Value="#E8ECF2"/>
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="FontSize" Value="13"/>
-        <Setter Property="Padding" Value="10,7"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Padding" Value="10,6.5"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
                     <Grid>
-                        <Border x:Name="box" Background="{TemplateBinding Background}" CornerRadius="5" Margin="0,1" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="box" Background="{TemplateBinding Background}" CornerRadius="5.5" Margin="0,1" Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" SharedSizeGroup="MenuIcon"/>
@@ -364,7 +424,7 @@
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter x:Name="IconHost" ContentSource="Icon" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                                <Path x:Name="SubArrow" Grid.Column="2" Data="M0,0 L4,4 0,8" Stroke="#828C9B" StrokeThickness="1.5"
+                                <Path x:Name="SubArrow" Grid.Column="2" Data="M0,0 L4,4 0,8" Stroke="#7E8694" StrokeThickness="1.4"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       VerticalAlignment="Center" Margin="14,0,2,0" Visibility="Collapsed"/>
                             </Grid>
@@ -372,9 +432,9 @@
                         <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-4" VerticalOffset="-4"
                                IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-                            <Border Background="#14181D" BorderBrush="#363E4A" BorderThickness="1" CornerRadius="8" Padding="4" Margin="6" MinWidth="148">
+                            <Border Background="#EC15171C" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="9" Padding="4" Margin="6" MinWidth="148">
                                 <Border.Effect>
-                                    <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="5" Opacity="0.58"/>
+                                    <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="6" Opacity="0.54"/>
                                 </Border.Effect>
                                 <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
                             </Border>
@@ -388,24 +448,24 @@
                             <Setter TargetName="SubArrow" Property="Visibility" Value="Visible"/>
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="box" Property="Background" Value="#1E2836"/>
+                            <Setter TargetName="box" Property="Background" Value="#14FFFFFF"/>
                         </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="Tag" Value="danger"/>
                             </MultiTrigger.Conditions>
-                            <Setter Property="Foreground" Value="#DC7375"/>
+                            <Setter Property="Foreground" Value="#E57373"/>
                         </MultiTrigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="Tag" Value="danger"/>
                                 <Condition Property="IsHighlighted" Value="True"/>
                             </MultiTrigger.Conditions>
-                            <Setter TargetName="box" Property="Background" Value="#2D191C"/>
-                            <Setter Property="Foreground" Value="#F08E90"/>
+                            <Setter TargetName="box" Property="Background" Value="#28E57373"/>
+                            <Setter Property="Foreground" Value="#F5A3A3"/>
                         </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.38"/>
+                            <Setter Property="Opacity" Value="0.34"/>
                             <Setter Property="Cursor" Value="Arrow"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -418,7 +478,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Separator">
-                    <Border Height="1" Background="#252A33" SnapsToDevicePixels="True"/>
+                    <Border Height="1" Background="#14FFFFFF" SnapsToDevicePixels="True"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

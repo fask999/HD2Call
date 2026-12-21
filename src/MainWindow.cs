@@ -24,21 +24,25 @@ namespace HD2Call
         private readonly TextBox search=new TextBox();
         private readonly StackPanel groups=UI.V(),entries=UI.V(),all=UI.V();
         private readonly ContentControl headerIcon=new ContentControl { VerticalAlignment=VerticalAlignment.Center };
-        private readonly TextBlock title=UI.T("全部战备",24,UI.Text,true);
-        private readonly TextBlock total=UI.Mono("",11.5,UI.Gold,true);
+        private readonly TextBlock title=UI.T("全部战备",21,UI.Text,true);
+        private readonly TextBlock total=UI.T("",13,UI.Muted,false);
         private readonly ContentControl headerPrefix=new ContentControl { VerticalAlignment=VerticalAlignment.Center };
         private readonly ScrollViewer listing;
         private readonly Button status=UI.Btn(null,null,"bare"),hotkey=UI.Btn(null,null,"bare");
         private readonly Button editCategory, maximize;
         private readonly Grid shell;
-        private readonly Border countPill;
+        private readonly Border rootBorder, sidebar, workspaceHost;
         private readonly Border dropOverlay;
         private readonly Border toastPill;
-        private readonly Border toastDot = UI.Dot(UI.Mint, 6);
-        private readonly TextBlock toastText = UI.T("", 12, UI.Text, true);
+        private readonly Border toastDot = UI.Dot(UI.Mint, 5.5);
+        private readonly TextBlock toastText = UI.T("", 12, UI.Text, false);
         private readonly DispatcherTimer toastTimer;
         private readonly Dictionary<string, Border> brokenPills = new Dictionary<string, Border>(StringComparer.Ordinal);
         private readonly HashSet<string> brokenIds = new HashSet<string>(StringComparer.Ordinal);
+        private Border statusWrap;
+        private bool statusInteractive;
+        private bool hasBackdrop = true;
+        private bool dropVisible;
         private int pathCheckGen;
         private string selected;
         private bool rendered;
@@ -51,65 +55,76 @@ namespace HD2Call
         internal MainWindow(Library lib)
         {
             Data=lib;
-            UI.WindowBase(this,"HD2Call",1100,696,true);
+            UI.WindowBase(this,"HD2Call",1080,680,true,ApplyBackdropState);
             MinWidth=Math.Min(890,SystemParameters.WorkArea.Width);
             MinHeight=Math.Min(510,SystemParameters.WorkArea.Height);
             if(SystemParameters.WorkArea.Height<750) Height=SystemParameters.WorkArea.Height-28;
             RestoreWindowBounds();
 
-            columns=Width>=1020?2:1;
-            title.FontWeight=FontWeights.Bold;
+            columns=Width>=1000?2:1;
 
-            // Sidebar (216 DIP)
-            var brandName=UI.T("HD2Call",19,UI.Text,true);
-            var brandSub=UI.Margin(UI.T("战备指令启动器",11.5,UI.Muted),0,1);
-            var brand=UI.H(new Image {Source=Mark.Logo(true),Width=34,Height=34}, UI.Margin(UI.V(brandName,brandSub),11));
-            var logo=UI.Box(UI.Margin(brand,18,0,14,0),"Transparent",0);
+            // Sidebar (212 DIP) — deeper translucent smoked glass
+            var brandName=UI.T("HD2Call",15,UI.Text,true);
+            var brand=UI.H(new Image {Source=Mark.Logo(true),Width=20,Height=20}, UI.Margin(brandName,9));
+            var logo=new Border { Child=UI.Margin(brand,16,0,12,0), Background=Brushes.Transparent };
             UI.Drag(logo,this,true);
 
-            var addGroup=UI.IconBtn("plus","添加分类",delegate {EditGroup(null);},14,UI.Sub);
-            addGroup.Width=26; addGroup.Height=26;
-            var catCaption=UI.Row(new double[]{-1,0},UI.T("我的分类",11.5,UI.Muted,true),addGroup);
-            var navigation=UI.Scroll(UI.Margin(UI.V(all,UI.Margin(UI.Divider(UI.Line),6,12,6,10),UI.Margin(catCaption,8,0,2,6),groups),12,2,10));
+            var addGroup=UI.IconBtn("plus","添加分类",delegate {EditGroup(null);},13,UI.Muted);
+            addGroup.Width=24; addGroup.Height=24;
+            var catCaption=UI.Row(new double[]{-1,0},UI.T("分类",11,UI.Muted,false),addGroup);
+            var navigation=UI.Scroll(UI.Margin(UI.V(all,UI.Margin(UI.Divider("#10FFFFFF"),8,10,8,10),UI.Margin(catCaption,10,0,4,5),groups),10,0,10));
 
             var practice=Nav("play","呼叫练习",null,false,Practice);
             var settings=Nav("settings","设置",null,false,Preferences);
 
-            hotkey.Height=66; hotkey.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            hotkey.Height=34; hotkey.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             hotkey.Click+=delegate {Preferences();};
             hotkey.ToolTip="点击修改呼叫方式与快捷键";
-            var bottom=UI.V(practice,settings,UI.Margin(UI.Divider(UI.Line),6,10,6,10),UI.Margin(hotkey,0,0,0,14));
+            var bottom=UI.V(practice,settings,UI.Margin(UI.Divider("#10FFFFFF"),8,8,8,8),UI.Margin(hotkey,0,0,0,12));
 
-            var sidebar=UI.Box(UI.Rows(new double[]{80,-1,0},logo,navigation,UI.Margin(bottom,12,0,12,0)),UI.Sidebar,0);
-            sidebar.BorderBrush=UI.B(UI.Line); sidebar.BorderThickness=new Thickness(0,0,1,0);
+            sidebar=new Border {
+                Child=UI.Rows(new double[]{52,-1,0},logo,navigation,UI.Margin(bottom,10,0,10,0)),
+                Background=UI.B(UI.GlassSidebar),
+                BorderBrush=UI.B(UI.Line),
+                BorderThickness=new Thickness(0,0,1,0),
+                CornerRadius=new CornerRadius(UI.WindowCornerRadius,0,0,UI.WindowCornerRadius),
+                SnapsToDevicePixels=true
+            };
 
-            // Top Window Bar (44 DIP)
-            status.Height=28; status.Padding=new Thickness(0);
+            // Top Window Bar (38 DIP) — whisper-quiet inline status & minimal chrome buttons
+            status.Height=24; status.Padding=new Thickness(0);
             status.Click+=delegate {
                 if((listeningState==ListeningState.Ready || listeningState==ListeningState.PausedManual) && TogglePause!=null)
                     TogglePause();
             };
-            var min=UI.IconBtn("min","最小化",delegate { WindowState=WindowState.Minimized; },13,UI.Sub);
-            maximize=UI.IconBtn("max","最大化",SwitchSize,12,UI.Sub);
-            var close=UI.IconBtn("close","关闭到托盘",Close,14,UI.Sub);
+            status.MouseEnter+=delegate {
+                if(statusInteractive && statusWrap!=null)
+                    statusWrap.Background=UI.B("#12FFFFFF");
+            };
+            status.MouseLeave+=delegate {
+                if(statusInteractive && statusWrap!=null)
+                    statusWrap.Background=Brushes.Transparent;
+            };
+            var min=UI.IconBtn("min","最小化",delegate { WindowState=WindowState.Minimized; },11.5,UI.Muted);
+            maximize=UI.IconBtn("max","最大化",SwitchSize,11,UI.Muted);
+            var close=UI.IconBtn("close","关闭到托盘",Close,12.5,UI.Muted);
             close.Tag="close";
-            min.Width=maximize.Width=close.Width=40;
-            min.Height=maximize.Height=close.Height=32;
-            var sep=new Border {Width=1,Height=14,Background=UI.B(UI.Line)};
-            var bar=UI.Row(new double[]{-1,0},null,UI.H(status,UI.Margin(sep,10,0,6),min,maximize,close));
+            min.Width=maximize.Width=close.Width=36;
+            min.Height=maximize.Height=close.Height=26;
+            var sep=new Border {Width=1,Height=12,Background=UI.B(UI.Line)};
+            var bar=UI.Row(new double[]{-1,0},null,UI.H(status,UI.Margin(sep,8,0,6),min,maximize,close));
             bar.Background=Brushes.Transparent;
             UI.Drag(bar,this,true);
 
-            // Command Bar
-            editCategory=UI.IconBtn("edit","编辑当前分类",delegate {EditGroup(selected);},15,UI.Sub);
-            editCategory.Width=28; editCategory.Height=28;
-            countPill=UI.Pill(UI.Margin(total,8,2,8,2),UI.Gold,26,64,9);
+            // Command Header Row
+            editCategory=UI.IconBtn("edit","编辑当前分类",delegate {EditGroup(selected);},13.5,UI.Muted);
+            editCategory.Width=26; editCategory.Height=26;
             var captionBlock=UI.Row(new double[]{0,-1,0,0,0},
-                headerIcon, title, UI.Margin(countPill,9,2,0,0), UI.Margin(headerPrefix,10,2,0,0), UI.Margin(editCategory,4,2));
+                headerIcon, title, UI.Margin(total,9,2,0,0), UI.Margin(headerPrefix,12,2,0,0), UI.Margin(editCategory,6,1,0,0));
             captionBlock.HorizontalAlignment=HorizontalAlignment.Left;
 
-            var searchField=UI.Search(search,"搜索战备","Ctrl+F");
-            searchField.MinWidth=160; searchField.MaxWidth=280; searchField.Width=240;
+            var searchField=UI.Search(search,"搜索战备","Ctrl F");
+            searchField.MinWidth=160; searchField.MaxWidth=260; searchField.Width=220;
             searchField.HorizontalAlignment=HorizontalAlignment.Right;
             search.ToolTip="搜索名称、描述、路径或方向指令\n方向搜索支持空格与混合箭头，例如：w d ↓";
             searchField.ToolTip=search.ToolTip;
@@ -118,55 +133,64 @@ namespace HD2Call
             var tools=UI.Row(new double[]{-1,0,0,0},captionBlock,searchField,UI.Margin(scan,8),UI.Margin(add,8));
             tools.SizeChanged+=delegate {
                 double avail=tools.ActualWidth;
-                double target=Math.Max(160,Math.Min(280,160+Math.Max(0,avail-620)*0.55));
+                double target=Math.Max(160,Math.Min(260,160+Math.Max(0,avail-620)*0.5));
                 searchField.Width=target;
                 captionBudget=avail - target - 230;
                 UpdateHeaderPrefixVisibility(captionBudget);
             };
 
-            // Scrollable Card Canvas
-            entries.Margin=new Thickness(0,0,10,14);
+            // Scrollable Card Canvas — clean airy bottom, zero legend clutter
+            entries.Margin=new Thickness(0,0,10,18);
             listing=UI.Scroll(entries);
             listing.SizeChanged+=OnListingSizeChanged;
 
-            // Bottom Legend / Status Bar (34 DIP)
-            var legend=UI.H(
-                UI.Keycap('W',KeycapState.Prefix,19), UI.Margin(UI.T("分类前缀",12,UI.Muted),7),
-                UI.Margin(UI.Keycap('D',KeycapState.Idle,19),16), UI.Margin(UI.T("后续指令",12,UI.Muted),7));
-            var tipRight=UI.T("双击卡片编辑 · 点击 ▶ 测试运行",12,UI.Muted);
-            var tips=UI.Rows(new double[]{1,-1},UI.Divider(UI.Line),UI.Row(new double[]{-1,0},legend,UI.Margin(tipRight,0,0,10)));
+            var content=UI.Margin(UI.Rows(new double[]{40,14,-1},tools,null,listing),24,6,14,4);
+            var workspace=UI.Rows(new double[]{38,-1},UI.Margin(bar,0,0,8,0),content);
 
-            var content=UI.Margin(UI.Rows(new double[]{44,12,-1,34},tools,null,listing,tips),24,6,14,0);
-            var workspace=UI.Rows(new double[]{44,-1},UI.Margin(bar,0,0,6,0),content);
-
-            toastTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(2200) };
+            toastTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(2100) };
             toastTimer.Tick+=delegate { toastTimer.Stop(); HideToast(); };
-            toastPill=UI.BoxBrush(UI.Margin(UI.H(toastDot,UI.Margin(toastText,7,0,0,0)),12,6,14,6),
-                UI.Alpha("#141920",240),16,UI.Alpha(UI.LineStrong,200));
+            toastPill=UI.BoxBrush(UI.Margin(UI.H(toastDot,UI.Margin(toastText,7,0,0,0)),12,5.5,14,5.5),
+                UI.B("#EC16181D"),14,UI.B("#28FFFFFF"));
             toastPill.HorizontalAlignment=HorizontalAlignment.Center;
             toastPill.VerticalAlignment=VerticalAlignment.Bottom;
-            toastPill.Margin=new Thickness(0,0,0,44);
+            toastPill.Margin=new Thickness(0,0,0,22);
             toastPill.IsHitTestVisible=false;
             toastPill.Opacity=0;
             toastPill.Visibility=Visibility.Collapsed;
 
             var dropBox=UI.BoxBrush(
                 UI.Center(UI.V(
-                    UI.Center(UI.Glyph("plus",28,UI.GoldLight,2.0)),
-                    UI.Margin(UI.Center(UI.T("松开以添加为战备",15,UI.Text,true)),0,10),
+                    UI.Center(UI.Glyph("plus",24,UI.Text,1.6)),
+                    UI.Margin(UI.Center(UI.T("松开以添加为战备",14.5,UI.Text,true)),0,10),
                     UI.Margin(UI.Center(UI.T("支持 .exe、.lnk、文件或文件夹",12,UI.Sub)),0,4))),
-                UI.Alpha("#0E131B",222),10,UI.Alpha(UI.Gold,180));
-            dropBox.BorderThickness=new Thickness(1.5);
-            dropBox.Margin=new Thickness(18,48,18,18);
-            dropOverlay=new Border { Child=dropBox, Visibility=Visibility.Collapsed, IsHitTestVisible=false };
+                UI.B("#CC0E1014"),10,UI.B("#48FFFFFF"));
+            dropBox.BorderThickness=new Thickness(1);
+            dropBox.Margin=new Thickness(18,44,18,18);
+            dropOverlay=new Border { Child=dropBox, Opacity=0, Visibility=Visibility.Collapsed, IsHitTestVisible=false };
 
-            var workspaceHost=new Grid();
-            workspaceHost.Children.Add(workspace);
-            workspaceHost.Children.Add(toastPill);
-            workspaceHost.Children.Add(dropOverlay);
+            var workspaceLayer=new Grid();
+            workspaceLayer.Children.Add(UI.SpecularTopLine(16));
+            workspaceLayer.Children.Add(workspace);
+            workspaceLayer.Children.Add(toastPill);
+            workspaceLayer.Children.Add(dropOverlay);
 
-            shell=UI.Row(new double[]{216,-1},sidebar,workspaceHost);
-            Content=UI.Box(shell,UI.Base,0,UI.LineStrong);
+            workspaceHost=new Border {
+                Child=workspaceLayer,
+                Background=UI.Grad(UI.GlassBaseTop,UI.GlassBaseBottom),
+                CornerRadius=new CornerRadius(0,UI.WindowCornerRadius,UI.WindowCornerRadius,0),
+                SnapsToDevicePixels=true
+            };
+
+            shell=UI.Row(new double[]{212,-1},sidebar,workspaceHost);
+            rootBorder=new Border {
+                Child=shell,
+                Background=Brushes.Transparent,
+                BorderBrush=UI.B("#1CFFFFFF"),
+                BorderThickness=new Thickness(1),
+                CornerRadius=new CornerRadius(UI.WindowCornerRadius),
+                SnapsToDevicePixels=true
+            };
+            Content=rootBorder;
 
             AllowDrop=true;
             DragEnter+=OnWindowDragOver;
@@ -175,31 +199,73 @@ namespace HD2Call
                 if(!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
                 Point p=e.GetPosition(this);
                 if(p.X<=1 || p.Y<=1 || p.X>=ActualWidth-1 || p.Y>=ActualHeight-1)
-                    dropOverlay.Visibility=Visibility.Collapsed;
+                    SetDropOverlayVisible(false);
             };
             Drop+=OnWindowDrop;
 
             search.TextChanged+=delegate { RenderList(true,false); };
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
-                if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control) { search.Focus(); search.SelectAll(); e.Handled=true; return; }
-                if(e.Key==Key.Escape && search.IsKeyboardFocusWithin) { search.Clear(); Keyboard.ClearFocus(); e.Handled=true; return; }
-                if(InDialog) return;
-                if(e.Key==Key.N && Keyboard.Modifiers==ModifierKeys.Control) { e.Handled=true; Edit(null,null); }
-                else if(e.Key==Key.OemComma && Keyboard.Modifiers==ModifierKeys.Control) { e.Handled=true; Preferences(); }
-                else if(e.Key==Key.P && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) { e.Handled=true; OpenPractice(); }
+                if(HandleShortcut(e.Key,Keyboard.Modifiers)) e.Handled=true;
             };
             Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs args) {
                 PersistWindowBounds();
                 if(!CanExit) { args.Cancel=true;Hide(); }
             };
             StateChanged+=delegate {
-                shell.Margin=new Thickness(WindowState==WindowState.Maximized?7:0);
-                maximize.Content=UI.Glyph(WindowState==WindowState.Maximized?"restore":"max",12,UI.Sub);
-                maximize.ToolTip=WindowState==WindowState.Maximized?"还原":"最大化";
+                bool max = WindowState==WindowState.Maximized;
+                shell.Margin=new Thickness(max?7:0);
+                rootBorder.CornerRadius=new CornerRadius(max?0:UI.WindowCornerRadius);
+                rootBorder.BorderThickness=new Thickness(max?0:1);
+                sidebar.CornerRadius=new CornerRadius(max?0:UI.WindowCornerRadius,0,0,max?0:UI.WindowCornerRadius);
+                workspaceHost.CornerRadius=new CornerRadius(0,max?0:UI.WindowCornerRadius,max?0:UI.WindowCornerRadius,0);
+                maximize.Content=UI.Glyph(max?"restore":"max",11,UI.Muted,1.55);
+                maximize.ToolTip=max?"还原":"最大化";
             };
-            ContentRendered+=delegate { rendered=true; UI.SlideIn(content,0,7,175,0.74); };
+            ContentRendered+=delegate { rendered=true; UI.SlideIn(content,0,6,160,0.78); };
             SetPaused(false);
             RenderPage();
+        }
+
+        private void ApplyBackdropState(bool active)
+        {
+            hasBackdrop = active;
+            if (active)
+            {
+                sidebar.Background = UI.B(UI.GlassSidebar);
+                workspaceHost.Background = UI.Grad(UI.GlassBaseTop, UI.GlassBaseBottom);
+            }
+            else
+            {
+                sidebar.Background = UI.B(UI.Sidebar);
+                workspaceHost.Background = UI.Grad("#F514161B", "#F50D0F13");
+            }
+        }
+
+        internal bool HandleShortcut(Key key,ModifierKeys mods)
+        {
+            if((key==Key.F || key==Key.K) && mods==ModifierKeys.Control) { search.Focus(); search.SelectAll(); return true; }
+            if(key==Key.Escape && search.IsKeyboardFocusWithin) { search.Clear(); Keyboard.ClearFocus(); return true; }
+            if(InDialog) return false;
+            if(mods==ModifierKeys.Control)
+            {
+                if(key==Key.D0 || key==Key.NumPad0) { SelectGroup(null); return true; }
+                int groupIdx=-1;
+                if(key>=Key.D1 && key<=Key.D9) groupIdx=key-Key.D1;
+                else if(key>=Key.NumPad1 && key<=Key.NumPad9) groupIdx=key-Key.NumPad1;
+                if(groupIdx>=0)
+                {
+                    if(groupIdx<Data.Groups.Count) SelectGroup(Data.Groups[groupIdx].Id);
+                    return true;
+                }
+                if(key==Key.N) { Edit(null,null); return true; }
+                if(key==Key.OemComma) { Preferences(); return true; }
+            }
+            else if(mods==(ModifierKeys.Control|ModifierKeys.Shift))
+            {
+                if(key==Key.P) { OpenPractice(); return true; }
+                if(key==Key.S) { Choose(); return true; }
+            }
+            return false;
         }
 
         private void RestoreWindowBounds()
@@ -264,6 +330,23 @@ namespace HD2Call
             catch(Exception) { /* Never block closing/hiding on bounds persistence. */ }
         }
 
+        private void SetDropOverlayVisible(bool show)
+        {
+            if(dropVisible==show) return;
+            dropVisible=show;
+            if(show)
+            {
+                dropOverlay.Visibility=Visibility.Visible;
+                dropOverlay.BeginAnimation(OpacityProperty,new DoubleAnimation(1,TimeSpan.FromMilliseconds(120)) { EasingFunction=UI.EaseOut });
+            }
+            else
+            {
+                var fade=new DoubleAnimation(0,TimeSpan.FromMilliseconds(140)) { EasingFunction=UI.EaseIn };
+                fade.Completed+=delegate { if(!dropVisible) dropOverlay.Visibility=Visibility.Collapsed; };
+                dropOverlay.BeginAnimation(OpacityProperty,fade);
+            }
+        }
+
         private void OnWindowDragOver(object sender,DragEventArgs e)
         {
             if(!InDialog && e.Data.GetDataPresent(DataFormats.FileDrop))
@@ -272,19 +355,19 @@ namespace HD2Call
                 if(paths!=null && paths.Length>0 && (File.Exists(paths[0]) || Directory.Exists(paths[0])))
                 {
                     e.Effects=DragDropEffects.Copy;
-                    dropOverlay.Visibility=Visibility.Visible;
+                    SetDropOverlayVisible(true);
                     e.Handled=true;
                     return;
                 }
             }
             e.Effects=DragDropEffects.None;
-            dropOverlay.Visibility=Visibility.Collapsed;
+            SetDropOverlayVisible(false);
             e.Handled=true;
         }
 
         private void OnWindowDrop(object sender,DragEventArgs e)
         {
-            dropOverlay.Visibility=Visibility.Collapsed;
+            SetDropOverlayVisible(false);
             if(InDialog || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
             if(paths==null || paths.Length==0) return;
@@ -302,16 +385,15 @@ namespace HD2Call
         {
             toastText.Text=text;
             toastDot.Background=UI.B(toneHex);
-            toastPill.BorderBrush=UI.Alpha(toneHex,110);
             toastPill.Visibility=Visibility.Visible;
-            toastPill.BeginAnimation(OpacityProperty,new DoubleAnimation(1,TimeSpan.FromMilliseconds(140)));
+            toastPill.BeginAnimation(OpacityProperty,new DoubleAnimation(1,TimeSpan.FromMilliseconds(130)));
             toastTimer.Stop();
             toastTimer.Start();
         }
 
         private void HideToast()
         {
-            var fade=new DoubleAnimation(0,TimeSpan.FromMilliseconds(180));
+            var fade=new DoubleAnimation(0,TimeSpan.FromMilliseconds(170));
             fade.Completed+=delegate { if(toastPill.Opacity<=0.01) toastPill.Visibility=Visibility.Collapsed; };
             toastPill.BeginAnimation(OpacityProperty,fade);
         }
@@ -320,7 +402,7 @@ namespace HD2Call
         {
             var mi=new MenuItem { Header=text, IsEnabled=enabled };
             if(!String.IsNullOrEmpty(glyph))
-                mi.Icon=UI.Glyph(glyph,13.5,danger?UI.Red:UI.Sub,1.85);
+                mi.Icon=UI.Glyph(glyph,13,danger?UI.Red:UI.Sub,1.6);
             if(danger) mi.Tag="danger";
             if(click!=null) mi.Click+=delegate { click(); };
             return mi;
@@ -362,8 +444,8 @@ namespace HD2Call
             double width=listing.ViewportWidth>0?listing.ViewportWidth:listing.ActualWidth;
             if(width<=0) return;
             int next=columns;
-            if(columns==1 && width>=772) next=2;
-            else if(columns==2 && width<752) next=1;
+            if(columns==1 && width>=760) next=2;
+            else if(columns==2 && width<740) next=1;
             if(next!=columns)
             {
                 columns=next;
@@ -379,60 +461,46 @@ namespace HD2Call
         internal void SetListeningState(ListeningState state)
         {
             listeningState=state;
-            string tone,text,ink,tip;
+            string dotHex,text,textHex,tip;
             bool interactive=false;
-            bool showHalo=false;
             switch(state)
             {
                 case ListeningState.WaitingDouble:
-                    tone=UI.Gold; ink=UI.GoldLight; text="已收到首次按键";
+                    dotHex=UI.GoldLight; textHex=UI.Sub; text="等待双击";
                     tip="等待第二次触发按键确认呼叫";
                     break;
                 case ListeningState.PausedFullScreen:
-                    tone=UI.Amber; ink=UI.Amber; text="全屏应用中已暂停";
+                    dotHex=UI.Amber; textHex=UI.Amber; text="全屏暂停";
                     tip="检测到全屏应用，已自动暂停全局呼叫";
                     break;
                 case ListeningState.PausedModal:
-                    tone=UI.Muted; ink=UI.Sub; text="编辑期间已暂停";
+                    dotHex=UI.Muted; textHex=UI.Muted; text="编辑暂停";
                     tip="编辑窗口打开期间暂不响应全局呼叫";
                     break;
                 case ListeningState.Practice:
-                    tone=UI.Gold; ink=UI.GoldLight; text="练习模式中";
+                    dotHex=UI.GoldLight; textHex=UI.Sub; text="练习中";
                     tip="当前按键仅用于呼叫练习";
                     break;
                 case ListeningState.PausedManual:
-                    tone=UI.Amber; ink=UI.Amber; text="呼叫已暂停";
+                    dotHex=UI.Amber; textHex=UI.Amber; text="已暂停";
                     tip="点击恢复全局呼叫";
                     interactive=true;
                     break;
                 default:
-                    tone=UI.Mint; ink="#C8EFE0"; text="呼叫已就绪";
+                    dotHex=UI.Mint; textHex=UI.Sub; text="就绪";
                     tip="点击暂停全局呼叫";
                     interactive=true;
-                    showHalo=true;
                     break;
             }
-            var dot=new Border {
-                Width=7, Height=7, CornerRadius=new CornerRadius(7),
-                Background=UI.B(tone), VerticalAlignment=VerticalAlignment.Center,
-                HorizontalAlignment=HorizontalAlignment.Center
+            // Whisper-quiet inline indicator — zero border, zero pill badge, zero glow halo
+            statusInteractive=interactive;
+            statusWrap=new Border {
+                Child=UI.Margin(UI.H(UI.Dot(dotHex,5.5), UI.Margin(UI.T(text,11.5,textHex,false),6)),8,3,8,3),
+                Background=(interactive && status.IsMouseOver)?UI.B("#12FFFFFF"):Brushes.Transparent,
+                CornerRadius=new CornerRadius(6),
+                VerticalAlignment=VerticalAlignment.Center
             };
-            var beacon=new Grid { Width=12, Height=12, VerticalAlignment=VerticalAlignment.Center };
-            if(showHalo)
-            {
-                beacon.Children.Add(new Border {
-                    Width=12, Height=12, CornerRadius=new CornerRadius(12),
-                    Background=UI.Alpha(tone,68),
-                    VerticalAlignment=VerticalAlignment.Center,
-                    HorizontalAlignment=HorizontalAlignment.Center
-                });
-            }
-            beacon.Children.Add(dot);
-            var pill=UI.Pill(
-                UI.Margin(UI.H(beacon, UI.Margin(UI.T(text,12,ink,true),6)),10,3.5,11,3.5),
-                tone, 22, 68, 12);
-            if(rendered) UI.Pop(pill,0.94,125);
-            status.Content=pill;
+            status.Content=statusWrap;
             status.ToolTip=tip;
             status.Cursor=interactive?Cursors.Hand:Cursors.Arrow;
             AutomationProperties.SetName(status,text);
@@ -440,87 +508,66 @@ namespace HD2Call
 
         private void SwitchSize() {WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;}
 
-        private static void BorderTo(Border border,string hex,int ms=115)
-        {
-            var scb=border.BorderBrush as SolidColorBrush;
-            if(scb==null || scb.IsFrozen)
-            {
-                Color start=scb!=null?scb.Color:Colors.Transparent;
-                scb=new SolidColorBrush(start);
-                border.BorderBrush=scb;
-            }
-            scb.BeginAnimation(SolidColorBrush.ColorProperty,new ColorAnimation(UI.C(hex),TimeSpan.FromMilliseconds(ms)));
-        }
-
-        private static StackPanel PrefixSequence(string prefix,double size,double gap=3)
-        {
-            var h=UI.H();
-            for(int i=0;i<prefix.Length;i++)
-                h.Children.Add(UI.Margin(UI.Keycap(prefix[i],KeycapState.Prefix,size),0,0,i==prefix.Length-1?0:gap));
-            return h;
-        }
-
         private static StackPanel CardSequence(string code,int prefixLength)
         {
             var h=UI.H();
             for(int i=0;i<code.Length;i++)
             {
                 KeycapState st=i<prefixLength?KeycapState.Prefix:KeycapState.Idle;
-                h.Children.Add(UI.Margin(UI.Keycap(code[i],st,24),0,0,i==code.Length-1?0:4));
+                h.Children.Add(UI.Margin(UI.Keycap(code[i],st,22),0,0,i==code.Length-1?0:4));
             }
             return h;
         }
 
-        private Button Nav(string symbol,string label,int? count,bool active,Action click,string color=null,string prefix=null)
+        private Button Nav(string symbol,string label,int? count,bool active,Action click,string dotColor=null,string prefix=null)
         {
-            string accentColor=color??UI.Gold;
-            string ink=active?UI.Text:UI.Sub;
-            var text=UI.T(label,13.5,ink,active);
-            var icon=UI.Glyph(symbol,16,active?accentColor:(color??UI.Muted),1.85);
-            icon.HorizontalAlignment=HorizontalAlignment.Left;
+            string ink=active?UI.Text:"#B2BAC7";
+            var text=UI.T(label,13,ink,active);
+
+            FrameworkElement lead;
+            if (dotColor != null)
+                lead = UI.Center(UI.Dot(dotColor, 6));
+            else
+                lead = UI.Glyph(symbol, 14, active ? UI.Text : UI.Muted, 1.55);
 
             bool wrappedPrefix=prefix!=null && prefix.Length>3;
             FrameworkElement inlineExtra=null;
             FrameworkElement belowExtra=null;
             if(count.HasValue)
             {
-                inlineExtra=UI.BoxBrush(UI.Margin(UI.Mono(count.Value.ToString(),11,active?UI.Gold:UI.Muted,true),7,1,7,1.5),
-                    active?UI.Alpha(UI.Gold,28):UI.B("#181C20"),8);
+                inlineExtra=UI.T(count.Value.ToString(),11.5,active?UI.Sub:UI.Muted,false);
                 inlineExtra.VerticalAlignment=VerticalAlignment.Center;
             }
             if(prefix!=null)
             {
                 if(prefix=="")
-                    inlineExtra=UI.Pill(UI.Margin(UI.T("待设",10.5,UI.Red,true),6,1,6,1.5),UI.Red,24,68,5);
+                    inlineExtra=UI.T("待设",10.5,UI.Red);
                 else if(prefix.Length<=3)
-                    inlineExtra=PrefixSequence(prefix,18,2.5);
+                    inlineExtra=UI.PrefixGlyphs(prefix,10.5,active?UI.Sub:UI.Dim);
                 else
-                    belowExtra=UI.Margin(PrefixSequence(prefix,17,2.5),0,5,0,0);
+                    belowExtra=UI.Margin(UI.PrefixGlyphs(prefix,10.5,active?UI.Sub:UI.Dim),0,3,0,0);
             }
 
-            var bar=new Border {
-                Width=3, Height=wrappedPrefix?30:18, CornerRadius=new CornerRadius(1.5),
-                Background=active?UI.B(accentColor):Brushes.Transparent,
-                VerticalAlignment=VerticalAlignment.Center,
-                Margin=new Thickness(0,0,8,0)
-            };
-
-            UIElement labelBlock=belowExtra==null?(UIElement)UI.Margin(text,0,0,6):UI.V(text,belowExtra);
+            FrameworkElement labelBlock=belowExtra==null?(FrameworkElement)UI.Margin(text,0,0,6):UI.V(text,belowExtra);
             if(inlineExtra!=null) inlineExtra.VerticalAlignment=wrappedPrefix?VerticalAlignment.Top:VerticalAlignment.Center;
-            var grid=UI.Row(new double[]{11,24,-1,0},bar,icon,labelBlock,inlineExtra);
-            if(wrappedPrefix) icon.VerticalAlignment=VerticalAlignment.Top;
-            if(wrappedPrefix) icon.Margin=new Thickness(0,2,0,0);
+            var grid=UI.Row(new double[]{18,-1,0},lead,UI.Margin(labelBlock,6,0,0),inlineExtra);
+            if(wrappedPrefix) lead.VerticalAlignment=VerticalAlignment.Top;
+            if(wrappedPrefix) lead.Margin=new Thickness(0,5,0,0);
 
-            var bgHost=UI.Box(UI.Margin(grid,4,wrappedPrefix?7:0,9,wrappedPrefix?7:0),active?UI.PanelHover:"Transparent",7);
+            var bgHost=new Border {
+                Child=UI.Margin(grid,9,wrappedPrefix?7:0,10,wrappedPrefix?7:0),
+                Background=active?UI.B("#14FFFFFF"):Brushes.Transparent,
+                CornerRadius=new CornerRadius(7),
+                SnapsToDevicePixels=true
+            };
             var btn=UI.Btn(bgHost,click,"bare");
             btn.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             btn.Padding=new Thickness(0);
-            btn.Height=wrappedPrefix?Double.NaN:38;
-            if(wrappedPrefix) btn.MinHeight=56;
-            btn.Margin=new Thickness(0,1.5,0,1.5);
-            if(active && rendered) UI.GrowY(bar,140);
-            btn.MouseEnter+=delegate { if(!active) UI.BgTo(bgHost,UI.Panel,105); };
-            btn.MouseLeave+=delegate { if(!active) UI.BgTo(bgHost,"#0016191D",130); };
+            btn.Height=wrappedPrefix?Double.NaN:33;
+            if(wrappedPrefix) btn.MinHeight=52;
+            btn.Margin=new Thickness(0,1,0,1);
+            btn.MouseEnter+=delegate { if(!active) UI.BgTo(bgHost,"#0DFFFFFF",95); };
+            btn.MouseLeave+=delegate { if(!active) UI.BgTo(bgHost,"#00FFFFFF",120); };
             AutomationProperties.SetName(btn,label);
             return btn;
         }
@@ -540,21 +587,17 @@ namespace HD2Call
             title.ToolTip=title.Text;
             if(group!=null)
             {
-                var badge=UI.BoxBrush(UI.Glyph("folder",16,group.Color,1.9),UI.Alpha(group.Color,28),8,UI.Alpha(group.Color,72));
-                badge.Width=badge.Height=30;
-                headerIcon.Content=UI.Margin(badge,0,1,10,0);
-                double pSize=group.Prefix.Length>4?17:19;
-                double pGap=group.Prefix.Length>4?2.5:3;
+                headerIcon.Content=UI.Margin(UI.Dot(group.Color,7),0,2,10,0);
                 headerPrefix.Content=Data.HasUsablePrefix(group)
-                    ? (object)PrefixSequence(group.Prefix,pSize,pGap)
-                    : UI.Pill(UI.Margin(UI.T("未设前缀",11,UI.Red,true),7,2,7,2),UI.Red,24,68,6);
-                if(rendered) { UI.Pop(badge,0.88,135); UI.SlideIn(title,5,0,140,0.72); }
+                    ? (FrameworkElement)UI.PrefixGlyphs(group.Prefix,12,UI.Muted)
+                    : UI.T("未设前缀",11.5,UI.Red);
+                if(rendered) UI.SlideIn(title,4,0,130,0.75);
             }
             else
             {
                 headerIcon.Content=null;
                 headerPrefix.Content=null;
-                if(rendered) UI.SlideIn(title,-5,0,140,0.72);
+                if(rendered) UI.SlideIn(title,-4,0,130,0.75);
             }
             editCategory.Visibility=group==null?Visibility.Collapsed:Visibility.Visible;
             UpdateHeaderPrefixVisibility(captionBudget);
@@ -562,14 +605,24 @@ namespace HD2Call
             all.Children.Clear();
             all.Children.Add(Nav("all","全部战备",Data.Entries.Count,group==null,delegate {SelectGroup(null);}));
 
+            var groupCounts=new Dictionary<string,int>(StringComparer.Ordinal);
+            foreach(var entry in Data.Entries)
+            {
+                int existing;
+                groupCounts.TryGetValue(entry.Group,out existing);
+                groupCounts[entry.Group]=existing+1;
+            }
+
             groups.Children.Clear();
             for(int gi=0;gi<Data.Groups.Count;gi++)
             {
                 var g=Data.Groups[gi];
                 int groupIndex=gi;
+                int gCount;
+                groupCounts.TryGetValue(g.Id,out gCount);
                 var b=Nav("folder",g.Name,null,selected==g.Id,delegate {SelectGroup(g.Id);},g.Color,Data.HasUsablePrefix(g)?g.Prefix:"");
                 string prefixLabel=Data.HasUsablePrefix(g)?Keys.Arrows(g.Prefix):"未设前缀";
-                b.ToolTip=g.Name+"  "+prefixLabel+"  ·  "+Data.Entries.Count(e=>e.Group==g.Id)+" 项\n右键打开菜单";
+                b.ToolTip=g.Name+"  "+prefixLabel+"  ·  "+gCount+" 项\n右键打开菜单";
                 var cm=new ContextMenu();
                 cm.Items.Add(MakeMenuItem("编辑分类","edit",delegate { EditGroup(g.Id); }));
                 cm.Items.Add(MakeMenuItem("在此分类添加战备","plus",delegate { Edit(null,null,g.Id); }));
@@ -586,18 +639,23 @@ namespace HD2Call
                 groups.Children.Add(b);
             }
 
-            var key=UI.MiniKeycap(Desktop.Hotkey(Data.Settings),11,UI.Text);
-            key.HorizontalAlignment=HorizontalAlignment.Right;
-            var chev=UI.Glyph("chevron",13,UI.Muted);
-            var topLine=UI.Row(new double[]{-1,0},
-                UI.H(UI.Glyph("keys",13.5,UI.Muted),UI.Margin(UI.T("呼叫快捷键",11.5,UI.Muted,true),6)),
+            // Sleek single-row translucent hotkey bar
+            var chev=UI.Glyph("chevron",11.5,UI.Dim,1.6);
+            var barInner=UI.Row(new double[]{0,-1,0},
+                UI.Glyph("keys",12.5,UI.Muted,1.5),
+                UI.Margin(UI.T(Desktop.Mode(Data.Settings)+" · "+Desktop.Hotkey(Data.Settings),11.5,UI.Sub,false),8,0,6),
                 chev);
-            var bottomLine=UI.Row(new double[]{0,-1},
-                UI.Margin(UI.T(Desktop.Mode(Data.Settings),12.5,UI.Sub,true),0,0,8), key);
-            var card=UI.Box(UI.Margin(UI.V(topLine,UI.Margin(bottomLine,0,8)),11,9,10,9),
-                UI.Panel, 8, UI.Line);
-            card.MouseEnter+=delegate { UI.BgTo(card,UI.PanelHover,115); BorderTo(card,UI.LineStrong,115); UI.NudgeX(chev,3,120); };
-            card.MouseLeave+=delegate { UI.BgTo(card,UI.Panel,140); BorderTo(card,UI.Line,140); UI.NudgeX(chev,0,140); };
+            var card=new Border {
+                Child=UI.Margin(barInner,10,0,9,0),
+                Background=UI.B("#0AFFFFFF"),
+                BorderBrush=UI.B(UI.Line),
+                BorderThickness=new Thickness(1),
+                CornerRadius=new CornerRadius(7),
+                Height=34,
+                SnapsToDevicePixels=true
+            };
+            card.MouseEnter+=delegate { UI.BgTo(card,"#13FFFFFF",100); UI.BorderTo(card,"#24FFFFFF",100); UI.NudgeX(chev,2,110); };
+            card.MouseLeave+=delegate { UI.BgTo(card,"#0AFFFFFF",120); UI.BorderTo(card,UI.Line,120); UI.NudgeX(chev,0,120); };
             hotkey.Content=card;
 
             RenderList(true,true);
@@ -608,24 +666,24 @@ namespace HD2Call
         {
             if(!String.IsNullOrEmpty(item.Note)) return item.Note;
             string kind=Rules.KindNames[Array.IndexOf(Rules.Kinds,item.Kind)];
-            if(item.Kind=="keys") return "快捷键 · "+Desktop.ChordName(item.Target);
+            if(item.Kind=="keys") return Desktop.ChordName(item.Target);
             if(item.Kind=="system")
             {
                 string desc=Actions.Description(item);
                 return String.Equals(item.Name.Trim(),desc,StringComparison.CurrentCultureIgnoreCase)
-                    ? "系统控制" : "系统控制 · "+desc;
+                    ? "系统控制" : desc;
             }
             if(item.Kind=="web")
             {
                 Uri uri;
                 if(Uri.TryCreate(item.Target,UriKind.Absolute,out uri) && !String.IsNullOrEmpty(uri.Host))
-                    return "网页 · "+uri.Host;
-                return "网页 · "+item.Target;
+                    return uri.Host;
+                return item.Target;
             }
             if(item.Kind=="app" && AppCatalog.Packaged(item.Target)) return "Windows 应用";
-            if(item.Kind=="folder") return "文件夹 · "+item.Target;
+            if(item.Kind=="folder") return item.Target;
             string file=Path.GetFileName(item.Target);
-            return String.IsNullOrEmpty(file) ? kind : kind+" · "+file;
+            return String.IsNullOrEmpty(file) ? kind : file;
         }
 
         private static bool EntryMatchesQuery(Category group,Entry e,string q,string directionQuery)
@@ -646,36 +704,47 @@ namespace HD2Call
             brokenPills.Clear();
             if(resetScroll) listing.ScrollToTop();
 
+            var entriesByGroup=new Dictionary<string,List<Entry>>(StringComparer.Ordinal);
+            var indexInGroup=new Dictionary<string,int>(StringComparer.Ordinal);
+            foreach(Entry e in Data.Entries)
+            {
+                List<Entry> bucket;
+                if(!entriesByGroup.TryGetValue(e.Group,out bucket))
+                {
+                    bucket=new List<Entry>();
+                    entriesByGroup[e.Group]=bucket;
+                }
+                indexInGroup[e.Id]=bucket.Count;
+                bucket.Add(e);
+            }
+
             int totalCount=0;
+            int scopeTotal=0;
             int sectionIndex=0;
             foreach(Category group in Data.Groups.Where(g=>selected==null || g.Id==selected))
             {
-                var matched=Data.Entries.Where(e=>e.Group==group.Id && EntryMatchesQuery(group,e,q,directionQuery)).ToList();
+                List<Entry> allInGroup;
+                if(!entriesByGroup.TryGetValue(group.Id,out allInGroup)) continue;
+                scopeTotal+=allInGroup.Count;
+                var matched=q=="" ? allInGroup : allInGroup.Where(e=>EntryMatchesQuery(group,e,q,directionQuery)).ToList();
                 if(matched.Count==0) continue;
 
                 if(selected==null)
                 {
-                    var accentBar=new Border {
-                        Width=3, Height=14, CornerRadius=new CornerRadius(1.5),
-                        Background=UI.B(group.Color), VerticalAlignment=VerticalAlignment.Center
-                    };
-                    var sectionName=UI.T(group.Name,14.5,UI.Text,true);
-                    sectionName.FontWeight=FontWeights.Bold;
-                    var secCount=UI.Box(UI.Margin(UI.Mono(matched.Count.ToString(),11,UI.Muted,true),6,0.5,6,1),"#181C20",7);
+                    // Serene minimalist section header — no vertical bar, no horizontal divider line
+                    var sectionName=UI.T(group.Name,12.5,UI.Sub,true);
+                    var secCount=UI.T(matched.Count.ToString(),11.5,UI.Muted,false);
                     FrameworkElement secPrefix=Data.HasUsablePrefix(group)
-                        ? (FrameworkElement)PrefixSequence(group.Prefix,19,3)
-                        : UI.Pill(UI.Margin(UI.T("未设前缀",10.5,UI.Red,true),6,1,6,1.5),UI.Red,24,68,5);
-                    var headRow=UI.Row(new double[]{0,0,0,0,-1},
-                        accentBar,
-                        UI.Margin(sectionName,8,0,0),
-                        UI.Margin(secCount,8,1,0,0),
-                        UI.Margin(secPrefix,10,0,12,0),
-                        UI.Divider(UI.Line));
-                    headRow.Height=30;
-                    entries.Children.Add(UI.Margin(headRow,0,sectionIndex==0?2:16,0,6));
+                        ? (FrameworkElement)UI.PrefixGlyphs(group.Prefix,11,UI.Dim)
+                        : UI.T("未设前缀",11,UI.Red);
+                    var headRow=UI.H(
+                        sectionName,
+                        UI.Margin(secCount,8,0,0,0),
+                        UI.Margin(secPrefix,10,0,0,0));
+                    entries.Children.Add(UI.Margin(headRow,2,sectionIndex==0?4:22,0,9));
                 }
 
-                var grid=BuildCardGrid(group,matched);
+                var grid=BuildCardGrid(group,matched,indexInGroup,allInGroup.Count);
                 entries.Children.Add(grid);
                 totalCount+=matched.Count;
                 sectionIndex++;
@@ -686,15 +755,20 @@ namespace HD2Call
                 int otherMatches=0;
                 if(selected!=null && q!="")
                 {
-                    otherMatches=Data.Entries.Count(e=>e.Group!=selected &&
-                        EntryMatchesQuery(Data.Groups.FirstOrDefault(g=>g.Id==e.Group),e,q,directionQuery));
+                    foreach(Category other in Data.Groups)
+                    {
+                        if(other.Id==selected) continue;
+                        List<Entry> bucket;
+                        if(entriesByGroup.TryGetValue(other.Id,out bucket))
+                            otherMatches+=bucket.Count(e=>EntryMatchesQuery(other,e,q,directionQuery));
+                    }
                 }
                 string headline=q==""?"这个分类还没有战备":"没有找到匹配的战备";
                 string desc=q==""
                     ?"添加一个常用软件、网页或快捷操作，用方向键秒开"
                     :otherMatches>0
                         ?"当前分类未匹配，但其他分类中有 "+otherMatches+" 项匹配"
-                        :"试试搜索名称、路径，或带空格、混合的 WASD 与方向箭头（如 w ↓ s）";
+                        :"试试搜索名称、路径，或带空格的 WASD 与方向箭头（如 w ↓ s）";
                 var btnRow=UI.H();
                 if(q=="")
                     btnRow.Children.Add(UI.Btn("添加战备",delegate {Edit(null,null);},"primary"));
@@ -706,21 +780,19 @@ namespace HD2Call
                 else
                     btnRow.Children.Add(UI.Btn("清空搜索",delegate { search.Clear(); },"normal"));
 
-                var emblem=UI.BoxBrush(UI.Glyph(q==""?"folder":"search",24,UI.Gold,1.8),UI.Alpha(UI.Gold,22),30,UI.Alpha(UI.Gold,54));
-                emblem.Width=emblem.Height=60;
                 var empty=UI.V(
-                    UI.Center(emblem),
-                    UI.Margin(UI.Center(UI.T(headline,15,UI.Text,true)),0,14),
+                    UI.Center(UI.Glyph(q==""?"folder":"search",24,UI.Dim,1.4)),
+                    UI.Margin(UI.Center(UI.T(headline,14.5,UI.Text,true)),0,12),
                     UI.Margin(UI.Center(UI.T(desc,12.5,UI.Muted)),0,6),
                     UI.Margin(UI.Center(btnRow),0,16));
-                entries.Children.Add(UI.Margin(empty,0,60));
+                entries.Children.Add(UI.Margin(empty,0,72));
             }
 
-            total.Text=totalCount.ToString();
-            if(rendered && resetScroll && animate) UI.SlideIn(entries,0,5,140,0.62);
+            total.Text=q=="" ? totalCount.ToString() : (totalCount+" / "+scopeTotal);
+            if(rendered && resetScroll && animate) UI.SlideIn(entries,0,4,130,0.68);
         }
 
-        private Grid BuildCardGrid(Category group,List<Entry> items)
+        private Grid BuildCardGrid(Category group,List<Entry> items,Dictionary<string,int> indexInGroup,int groupCount)
         {
             int cols=Math.Max(1,columns);
             int rowCount=(items.Count+cols-1)/cols;
@@ -728,7 +800,7 @@ namespace HD2Call
             if(cols==2)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(12) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(10) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(1,GridUnitType.Star) });
             }
             else
@@ -742,8 +814,10 @@ namespace HD2Call
             {
                 int r=i/cols;
                 int c=cols==2?(i%2)*2:0;
-                var card=BuildCard(group,items[i]);
-                card.Margin=new Thickness(0,0,0,r==rowCount-1?0:8);
+                int posInGroup;
+                if(!indexInGroup.TryGetValue(items[i].Id,out posInGroup)) posInGroup=-1;
+                var card=BuildCard(group,items[i],posInGroup,groupCount);
+                card.Margin=new Thickness(0,0,0,r==rowCount-1?0:10);
                 Grid.SetRow(card,r);
                 Grid.SetColumn(card,c);
                 grid.Children.Add(card);
@@ -751,23 +825,22 @@ namespace HD2Call
             return grid;
         }
 
-        private Border BuildCard(Category group,Entry item)
+        private Border BuildCard(Category group,Entry item,int posInGroup,int groupCount)
         {
-            // Row 1: full-width icon + name + optional broken-path badge + subtitle (never squeezed by hover actions)
-            var nameText=UI.T(item.Name,14.5,UI.Text,true);
-            var brokenPill=UI.Pill(UI.Margin(UI.T("路径失效",10,UI.Amber,true),6,1,6,1.5),UI.Amber,30,100,4);
+            // Minimalist frosted-glass card: unboxed icon, clean type, flat glass keys, quiet hover-revealed actions
+            var nameText=UI.T(item.Name,14,UI.Text,true);
+            var brokenPill=UI.Box(UI.Margin(UI.T("失效",10,UI.Amber,false),5,0.5,5,1), "#24E0B469", 4);
             brokenPill.ToolTip="目标路径或自定义图标文件不存在，请编辑修正";
             brokenPill.Visibility=brokenIds.Contains(item.Id)?Visibility.Visible:Visibility.Collapsed;
             brokenPills[item.Id]=brokenPill;
             var nameRow=UI.Row(new double[]{-1,0},nameText,UI.Margin(brokenPill,7,0,0,0));
-            var subText=UI.Margin(UI.T(Subtitle(item),12,UI.Muted),0,1);
+            var subText=UI.Margin(UI.T(Subtitle(item),11.5,UI.Muted),0,1.5);
             var textBlock=UI.V(nameRow,subText);
             textBlock.VerticalAlignment=VerticalAlignment.Center;
-            var topRow=UI.Row(new double[]{34,-1},UI.EntryIcon(item,34),UI.Margin(textBlock,11,0,0));
+            var topRow=UI.Row(new double[]{32,-1},UI.EntryIcon(item,32),UI.Margin(textBlock,11,0,0));
             topRow.ToolTip=item.Name+"  ·  "+Rules.KindNames[Array.IndexOf(Rules.Kinds,item.Kind)]+"\n"+Actions.Description(item)+
                 (String.IsNullOrEmpty(item.Note)?"":"\n"+item.Note);
 
-            // Row 2: full direction keycaps (left) + always-reserved 96 DIP action zone (right)
             var seqView=new Viewbox {
                 StretchDirection=StretchDirection.DownOnly,
                 Stretch=Stretch.Uniform,
@@ -777,50 +850,87 @@ namespace HD2Call
             };
             seqView.ToolTip=Keys.Arrows(item.Code)+"   ·   "+item.Code;
 
-            var run=UI.IconBtn("run","立即运行 "+item.Name,null,13,UI.Sub);
-            run.Click+=delegate { UI.Pop(run,0.82,120); LaunchItem(item); };
-            run.MouseEnter+=delegate { run.Content=UI.Glyph("run",13,UI.Mint); };
-            run.MouseLeave+=delegate { run.Content=UI.Glyph("run",13,UI.Sub); };
+            var run=UI.IconBtn("run","立即运行 "+item.Name,null,12,UI.Sub);
+            var runGlyph=(FrameworkElement)run.Content;
+            run.Click+=delegate { UI.Pop(run,0.86,110); LaunchItem(item); };
+            run.MouseEnter+=delegate { UI.SetGlyphColor(runGlyph,UI.Mint); run.Background=UI.Alpha(UI.Mint,28); };
+            run.MouseLeave+=delegate { UI.SetGlyphColor(runGlyph,UI.Sub); run.Background=Brushes.Transparent; };
 
-            var edit=UI.IconBtn("edit","编辑 "+item.Name,delegate {Edit(item,null);},14,UI.Sub);
-            edit.MouseEnter+=delegate { edit.Content=UI.Glyph("edit",14,UI.Gold); };
-            edit.MouseLeave+=delegate { edit.Content=UI.Glyph("edit",14,UI.Sub); };
+            var edit=UI.IconBtn("edit","编辑 "+item.Name,delegate {Edit(item,null);},12.5,UI.Sub);
+            var editGlyph=(FrameworkElement)edit.Content;
+            edit.MouseEnter+=delegate { UI.SetGlyphColor(editGlyph,UI.Text); edit.Background=UI.B("#18FFFFFF"); };
+            edit.MouseLeave+=delegate { UI.SetGlyphColor(editGlyph,UI.Sub); edit.Background=Brushes.Transparent; };
 
-            var remove=UI.IconBtn("trash","删除 "+item.Name,delegate {Delete(item);},14,UI.Sub);
-            remove.MouseEnter+=delegate { remove.Content=UI.Glyph("trash",14,UI.Red); };
-            remove.MouseLeave+=delegate { remove.Content=UI.Glyph("trash",14,UI.Sub); };
+            var remove=UI.IconBtn("trash","删除 "+item.Name,delegate {Delete(item);},12.5,UI.Sub);
+            var removeGlyph=(FrameworkElement)remove.Content;
+            remove.MouseEnter+=delegate { UI.SetGlyphColor(removeGlyph,UI.Red); remove.Background=UI.Alpha(UI.Red,28); };
+            remove.MouseLeave+=delegate { UI.SetGlyphColor(removeGlyph,UI.Sub); remove.Background=Brushes.Transparent; };
 
-            run.Width=edit.Width=remove.Width=28;
-            run.Height=edit.Height=remove.Height=28;
+            run.Width=edit.Width=remove.Width=26;
+            run.Height=edit.Height=remove.Height=26;
 
             var actions=new StackPanel {
                 Orientation=Orientation.Horizontal,
                 HorizontalAlignment=HorizontalAlignment.Right,
                 VerticalAlignment=VerticalAlignment.Center,
-                Width=96,
-                Opacity=0.60,
+                Width=86,
+                Opacity=0.0,
                 Background=Brushes.Transparent
             };
             actions.Children.Add(run);
-            actions.Children.Add(UI.Margin(edit,6));
-            actions.Children.Add(UI.Margin(remove,6));
+            actions.Children.Add(UI.Margin(edit,4));
+            actions.Children.Add(UI.Margin(remove,4));
             actions.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
                 if(e.ClickCount==2) e.Handled=true;
             };
 
-            var bottomRow=UI.Row(new double[]{-1,96},UI.Margin(seqView,0,0,8),actions);
-            bottomRow.Height=28;
+            var bottomRow=UI.Row(new double[]{-1,86},UI.Margin(seqView,0,0,8),actions);
+            bottomRow.Height=26;
             bottomRow.VerticalAlignment=VerticalAlignment.Bottom;
 
-            var body=UI.Rows(new double[]{36,-1},topRow,bottomRow);
-            var card=UI.Box(body,UI.Panel,7,UI.Line);
-            card.Height=84;
-            card.Padding=new Thickness(12,7,10,6);
-            card.Cursor=Cursors.Arrow;
+            var body=UI.Margin(UI.Rows(new double[]{36,-1},topRow,bottomRow),14,10,12,10);
 
-            var groupItems=Data.Entries.Where(e=>e.Group==group.Id).ToList();
-            int posInGroup=groupItems.FindIndex(e=>e.Id==item.Id);
+            var card=new Border {
+                Child=body,
+                Background=UI.B(UI.Panel),
+                BorderBrush=UI.B(UI.Line),
+                BorderThickness=new Thickness(1),
+                CornerRadius=new CornerRadius(10),
+                Height=84,
+                Cursor=Cursors.Arrow,
+                SnapsToDevicePixels=true
+            };
+
             var cardMenu=new ContextMenu();
+            card.ContextMenu=cardMenu;
+            card.ContextMenuOpening+=delegate {
+                PopulateCardMenu(cardMenu,group,item,posInGroup,groupCount);
+            };
+
+            Action highlightOn=delegate {
+                UI.BgTo(card,UI.PanelHover,100);
+                UI.BorderTo(card,"#28FFFFFF",100);
+                UI.FadeTo(actions,0.92,100);
+            };
+            Action highlightOff=delegate {
+                if(card.IsMouseOver || card.IsKeyboardFocusWithin) return;
+                UI.BgTo(card,UI.Panel,130);
+                UI.BorderTo(card,UI.Line,130);
+                UI.FadeTo(actions,0.0,130);
+            };
+            card.MouseEnter+=delegate { highlightOn(); };
+            card.MouseLeave+=delegate { highlightOff(); };
+            card.GotKeyboardFocus+=delegate { highlightOn(); };
+            card.LostKeyboardFocus+=delegate { highlightOff(); };
+            card.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
+                if(e.ClickCount==2) { e.Handled=true; Edit(item,null); }
+            };
+            return card;
+        }
+
+        private void PopulateCardMenu(ContextMenu cardMenu,Category group,Entry item,int posInGroup,int groupCount)
+        {
+            cardMenu.Items.Clear();
             cardMenu.Items.Add(MakeMenuItem("立即运行","run",delegate { LaunchItem(item); }));
             cardMenu.Items.Add(MakeMenuItem("编辑战备","edit",delegate { Edit(item,null); }));
             cardMenu.Items.Add(new Separator());
@@ -831,7 +941,7 @@ namespace HD2Call
             cardMenu.Items.Add(MakeMenuItem("下移","down",delegate {
                 var copy=Data.Copy();
                 if(copy.MoveEntry(item.Id,1) && Save(copy,selected)) ShowToast("已下移「"+item.Name+"」");
-            },posInGroup>=0 && posInGroup<groupItems.Count-1));
+            },posInGroup>=0 && posInGroup<groupCount-1));
             var otherGroups=Data.Groups.Where(g=>g.Id!=group.Id).ToList();
             if(otherGroups.Count>0)
             {
@@ -845,36 +955,14 @@ namespace HD2Call
             }
             cardMenu.Items.Add(new Separator());
             cardMenu.Items.Add(MakeMenuItem("删除战备","trash",delegate { Delete(item); },true,true));
-            card.ContextMenu=cardMenu;
-
-            Action highlightOn=delegate {
-                UI.BgTo(card,UI.PanelHover,110);
-                BorderTo(card,UI.LineStrong,110);
-                UI.FadeTo(actions,1.0,110);
-            };
-            Action highlightOff=delegate {
-                if(card.IsMouseOver || card.IsKeyboardFocusWithin) return;
-                UI.BgTo(card,UI.Panel,140);
-                BorderTo(card,UI.Line,140);
-                UI.FadeTo(actions,0.60,140);
-            };
-            card.MouseEnter+=delegate { highlightOn(); };
-            card.MouseLeave+=delegate { highlightOff(); };
-            card.GotKeyboardFocus+=delegate { highlightOn(); };
-            card.LostKeyboardFocus+=delegate { highlightOff(); };
-            card.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
-                if(e.ClickCount==2) { e.Handled=true; Edit(item,null); }
-            };
-            return card;
         }
 
         private void UpdateHeaderPrefixVisibility(double captionBudget)
         {
             Category group=Data.Groups.FirstOrDefault(g=>g.Id==selected);
             if(group==null) { headerPrefix.Visibility=Visibility.Collapsed; return; }
-            double prefixNeed=Data.HasUsablePrefix(group) ? group.Prefix.Length*23 + 14 : 68;
-            // Ensure category name and edit button always remain clearly visible on narrow (890 DIP) windows.
-            headerPrefix.Visibility=(captionBudget - prefixNeed) >= 135 ? Visibility.Visible : Visibility.Collapsed;
+            double prefixNeed=Data.HasUsablePrefix(group) ? group.Prefix.Length*16 + 14 : 62;
+            headerPrefix.Visibility=(captionBudget - prefixNeed) >= 120 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void MoveEntryToGroup(Entry item,Category src,Category dest)

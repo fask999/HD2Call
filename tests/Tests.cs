@@ -977,12 +977,19 @@ namespace HD2Call
             var seq=Find<SequenceBox>(editor).First();
             string beforeSuffix=seq.Suffix;
             var toggle=FindButton(editor,"推荐指令");
+            double collapsedHeight=editor.Height;
             Assert(toggle!=null && SuggestionButtons(editor).Count==0,"suggestions collapsed by default");
 
             // Expand must not overwrite current suffix or mutate model.
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             editor.UpdateLayout();
             Assert(seq.Suffix==beforeSuffix && seq.Code==originalCode,"expand does not overwrite sequence");
+            if(SystemParameters.WorkArea.Height-24>collapsedHeight)
+                Assert(editor.Height>collapsedHeight,"expand increases Editor height");
+            var suggestScroll=Find<ScrollViewer>(editor).First(s=>s.VerticalScrollBarVisibility==ScrollBarVisibility.Auto);
+            if(SystemParameters.WorkArea.Height>=800)
+                Assert(suggestScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed &&
+                    suggestScroll.ExtentHeight<=suggestScroll.ViewportHeight,"expanded Editor fits without vertical clipping or scrollbar");
             var page1=SuggestionButtons(editor).Select(SuggestionSuffix).ToList();
             var more=FindButton(editor,"换一组");
             var collapse=FindButton(editor,"收起");
@@ -1047,6 +1054,7 @@ namespace HD2Call
             collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             editor.UpdateLayout();
             Assert(SuggestionButtons(editor).Count==0,"collapse hides suggestions");
+            Assert(Math.Abs(editor.Height-collapsedHeight)<1,"collapse restores Editor height");
             editor.Close();
 
             // Unusable prefix shows clear feedback and hides paging.
@@ -1194,9 +1202,28 @@ namespace HD2Call
                 "direction search preserves category filter");
             search.Text="→ ↓ ← →";page.UpdateLayout();
             Assert(Find<TextBlock>(page).Any(t=>t.Text=="文件资源管理器"),"direction search finds entry inside selected category");
-            search.Clear();
+            search.Text="记事本";page.UpdateLayout();
+            Assert(Find<TextBlock>(page).Any(t=>t.Text=="0 / "+working.Entries.Count(e=>e.Group==working.Groups[1].Id)),"search count pill displays zero match ratio in category");
             FindButton(page,"全部战备").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             page.UpdateLayout();
+            search.Text="记事本";page.UpdateLayout();
+            Assert(Find<TextBlock>(page).Any(t=>t.Text=="1 / "+working.Entries.Count),"search count pill displays match ratio");
+            search.Clear();
+            page.UpdateLayout();
+            Assert(page.HandleShortcut(Key.K,ModifierKeys.Control) && (search.IsFocused || search.IsKeyboardFocused || FocusManager.GetFocusedElement(page)==search),"Ctrl+K focuses search box");
+            Assert(page.HandleShortcut(Key.D1,ModifierKeys.Control),"Ctrl+1 handled");
+            page.UpdateLayout();
+            Assert(Find<TextBlock>(page).Any(t=>t.Text==working.Groups[0].Name && t.FontSize>=20),"Ctrl+1 selects first category");
+            Assert(page.HandleShortcut(Key.D0,ModifierKeys.Control),"Ctrl+0 handled");
+            page.UpdateLayout();
+            Assert(Find<TextBlock>(page).Any(t=>t.Text=="全部战备" && t.FontSize>=20),"Ctrl+0 returns to all entries");
+            var lazyCard=Find<Border>(page).First(b=>b.ContextMenu!=null && b.Height==84);
+            Assert(lazyCard.ContextMenu.Items.Count==0,"card context menu stays empty before opening");
+            var cmCtor=typeof(ContextMenuEventArgs).GetConstructor(
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic,
+                null,new[]{typeof(object),typeof(bool)},null);
+            lazyCard.RaiseEvent((ContextMenuEventArgs)cmCtor.Invoke(new object[]{lazyCard,true}));
+            Assert(lazyCard.ContextMenu.Items.Count>=4,"card context menu populates lazily on opening");
             // Verify Editor preserves custom name, target drafts, overflow indicator, and Esc exits SequenceBox without closing.
             var editCheckLib=working.Copy();
             var existingApp=editCheckLib.Entries[0];
@@ -1225,11 +1252,14 @@ namespace HD2Call
             scannedSheet.Close();
             var keySettings=new SettingsSheet(working.Copy().Settings) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-8000, Top=-8000, ShowActivated=false };
             keySettings.Show();keySettings.UpdateLayout();
+            var animCombo=Find<ComboBox>(keySettings).First(c=>c.Items.Count==3 && c.Items.Cast<string>().Any(s=>s.Contains("滑入")));
+            Assert(animCombo.Items.Cast<string>().Contains("边缘滑入") && !animCombo.Items.Cast<string>().Contains("从左侧滑入"),
+                "settings animation option uses edge slide label");
             var captureBox=Find<KeyCapture>(keySettings).First();
             captureBox.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(captureBox),0,Key.Escape) { RoutedEvent=UIElement.PreviewKeyDownEvent });
             Assert(keySettings.IsVisible,"Esc inside KeyCapture does not close SettingsSheet");
             keySettings.Close();
-            // Verify PracticeSheet target bar and deactivated diagnostic message.
+            // Verify PracticeSheet target bar, deactivated diagnostic message, and streak feedback.
             var practiceWin=new PracticeSheet(working.Settings,working) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-8000, Top=-8000, ShowActivated=false };
             practiceWin.Show();practiceWin.UpdateLayout();
             Assert(Find<TextBlock>(practiceWin).Any(t=>t.Text=="目标："),"PracticeSheet shows target guide bar");
@@ -1238,12 +1268,50 @@ namespace HD2Call
             practiceWin.UpdateLayout();
             Assert(Find<TextBlock>(practiceWin).Any(t=>t.Text.Contains("未激活")),"PracticeSheet warns when deactivated");
             practiceWin.Close();
-            // Verify ScanSheet(lib) real click, switch, keyboard navigation, and snapshot.
-            var scan = new ScanSheet(working) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-8000, Top=-8000, ShowActivated=false };
+            var singleLib=working.Copy();
+            singleLib.Entries.RemoveRange(1,singleLib.Entries.Count-1);
+            var streakWin=new PracticeSheet(singleLib.Settings,singleLib) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-8000, Top=-8000, ShowActivated=false };
+            streakWin.Show();streakWin.UpdateLayout();
+            Entry only=singleLib.Entries[0];
+            Category onlyGroup=singleLib.Groups.First(g=>g.Id==only.Group);
+            streakWin.State(true,only.Code,false,only,onlyGroup);
+            streakWin.UpdateLayout();
+            Assert(!Find<TextBlock>(streakWin).Any(t=>t.IsVisible && t.Text.StartsWith("连击 x")),"streak badge hidden at 1 hit");
+            streakWin.State(true,only.Code,false,only,onlyGroup);
+            streakWin.UpdateLayout();
+            Assert(Find<TextBlock>(streakWin).Any(t=>t.IsVisible && t.Text=="连击 x2"),"streak badge visible at 2 consecutive hits");
+            streakWin.State(true,"W",true,null,null);
+            streakWin.UpdateLayout();
+            Assert(!Find<TextBlock>(streakWin).Any(t=>t.IsVisible && t.Text.StartsWith("连击 x")),"streak badge resets on miss");
+            streakWin.Close();
+            // Verify ScanSheet(lib) live filter counts, hide-added filter, real click, switch, keyboard navigation, and snapshot.
+            var scanLib=working.Copy();
+            var preFound=AppCatalog.Scan();
+            if(preFound.Count>0)
+                scanLib.Entries.Add(new Entry { Group=scanLib.Groups[0].Id, Name="已添加应用", Kind="app", Target=preFound[0].Path, Code="WDDDA" });
+            var scan = new ScanSheet(scanLib) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-8000, Top=-8000, ShowActivated=false };
             scan.Show(); scan.UpdateLayout();
-            for (int wait = 0; wait < 40 && Find<Button>(scan).Count(b => b.ToolTip != null && b.ToolTip.ToString().Length > 3) < 2; wait++)
+            for (int wait = 0; wait < 60 && !Find<TextBlock>(scan).Any(t => t.Text.StartsWith("全部 (")); wait++)
                 Pump(50);
-            var scanItems = Find<Button>(scan).Where(b => b.ToolTip != null && b.ToolTip.ToString().Length > 3).Take(2).ToList();
+            Assert(Find<TextBlock>(scan).Any(t=>t.Text.StartsWith("全部 (")) &&
+                Find<TextBlock>(scan).Any(t=>t.Text.StartsWith("开始菜单 (")) &&
+                Find<TextBlock>(scan).Any(t=>t.Text.StartsWith("Windows 应用 (")),
+                "ScanSheet filter chips display live counts");
+            if(preFound.Count>0)
+            {
+                string allBefore=Find<TextBlock>(scan).First(t=>t.Text.StartsWith("全部 (")).Text;
+                var hideBtn=FindButton(scan,"隐藏已添加");
+                Assert(hideBtn!=null,"ScanSheet has hide-added toggle");
+                hideBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                scan.UpdateLayout();
+                string allAfter=Find<TextBlock>(scan).First(t=>t.Text.StartsWith("全部 (")).Text;
+                Assert(allBefore!=allAfter,"hide-added toggle filters out already-added app and updates chip count");
+                hideBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                scan.UpdateLayout();
+            }
+            for (int wait = 0; wait < 40 && Find<Button>(scan).Count(b => b.DataContext != null && b.ToolTip != null && b.ToolTip.ToString().Length > 3) < 2; wait++)
+                Pump(50);
+            var scanItems = Find<Button>(scan).Where(b => b.DataContext != null && b.ToolTip != null && b.ToolTip.ToString().Length > 3).Take(2).ToList();
             if (scanItems.Count >= 2)
             {
                 scanItems[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1402,6 +1470,20 @@ namespace HD2Call
             var wide=Overlay.Layout(bulk,"WD",false,1244,646,false);
             wide.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
             Assert(wide.DesiredSize.Width<=1244 && wide.DesiredSize.Height<=646,"landscape HUD limits");
+            var g1=(Viewbox)UI.Glyph("edit",14,UI.Sub);
+            var g2=(Viewbox)UI.Glyph("edit",14,UI.Sub);
+            var p1=(System.Windows.Shapes.Path)g1.Child;
+            var p2=(System.Windows.Shapes.Path)g2.Child;
+            Assert(p1.Data.IsFrozen && ReferenceEquals(p1.Data,p2.Data),"glyph geometry is cached and frozen");
+            UI.SetGlyphColor(g1,UI.Mint);
+            Assert(ReferenceEquals(g1.Child,p1) && ((SolidColorBrush)p1.Stroke).Color==UI.C(UI.Mint),"SetGlyphColor mutates stroke in place");
+            var a1=(Viewbox)UI.SolidArrow('A',16,UI.Text);
+            var a2=(Viewbox)UI.SolidArrow('A',16,UI.Text);
+            Assert(a1.RenderTransform.IsFrozen && ReferenceEquals(a1.RenderTransform,a2.RenderTransform),"SolidArrow transform is cached and frozen");
+            Assert(UI.EaseOut.IsFrozen && UI.EaseIn.IsFrozen && UI.PopEase.IsFrozen,"shared easing instances are frozen");
+            var expandedPractice=Overlay.Layout(lib,"WD",false,1244,646,true);
+            Assert(Find<TextBlock>(expandedPractice).Any(t=>t.Text=="练习"),"expanded practice overlay keeps practice badge");
+            Assert(!Find<TextBlock>(expanded).Any(t=>t.Text=="练习"),"normal expanded overlay omits practice badge");
             CheckSuggestions(lib);
             CheckForm(lib);
             CheckOverlay(lib);

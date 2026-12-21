@@ -122,13 +122,13 @@ namespace HD2Call
         }
         private sealed class DarkColorTable : Forms.ProfessionalColorTable
         {
-            private static readonly System.Drawing.Color Bg=System.Drawing.Color.FromArgb(20,24,29);
-            private static readonly System.Drawing.Color Hover=System.Drawing.Color.FromArgb(30,40,54);
-            private static readonly System.Drawing.Color Edge=System.Drawing.Color.FromArgb(54,62,74);
-            private static readonly System.Drawing.Color Sep=System.Drawing.Color.FromArgb(37,42,51);
+            private static readonly System.Drawing.Color Bg=System.Drawing.Color.FromArgb(21,23,28);
+            private static readonly System.Drawing.Color Hover=System.Drawing.Color.FromArgb(38,41,49);
+            private static readonly System.Drawing.Color Edge=System.Drawing.Color.FromArgb(48,51,60);
+            private static readonly System.Drawing.Color Sep=System.Drawing.Color.FromArgb(36,39,46);
             public override System.Drawing.Color ToolStripDropDownBackground { get { return Bg; } }
             public override System.Drawing.Color MenuBorder { get { return Edge; } }
-            public override System.Drawing.Color MenuItemBorder { get { return System.Drawing.Color.FromArgb(62,88,125); } }
+            public override System.Drawing.Color MenuItemBorder { get { return Hover; } }
             public override System.Drawing.Color MenuItemSelected { get { return Hover; } }
             public override System.Drawing.Color MenuItemSelectedGradientBegin { get { return Hover; } }
             public override System.Drawing.Color MenuItemSelectedGradientEnd { get { return Hover; } }
@@ -146,14 +146,14 @@ namespace HD2Call
             protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
             {
                 e.TextColor=e.Item.Enabled
-                    ?System.Drawing.Color.FromArgb(236,239,244)
-                    :System.Drawing.Color.FromArgb(130,140,155);
+                    ?System.Drawing.Color.FromArgb(242,244,248)
+                    :System.Drawing.Color.FromArgb(107,115,128);
                 base.OnRenderItemText(e);
             }
             protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
             {
                 int y=e.Item.Height/2;
-                using(var pen=new System.Drawing.Pen(System.Drawing.Color.FromArgb(37,42,51)))
+                using(var pen=new System.Drawing.Pen(System.Drawing.Color.FromArgb(36,39,46)))
                     e.Graphics.DrawLine(pen,12,y,e.Item.Width-12,y);
             }
         }
@@ -161,8 +161,8 @@ namespace HD2Call
         {
             var menu=new Forms.ContextMenuStrip {
                 Renderer=new DarkMenuRenderer(),
-                BackColor=System.Drawing.Color.FromArgb(20,24,29),
-                ForeColor=System.Drawing.Color.FromArgb(236,239,244),
+                BackColor=System.Drawing.Color.FromArgb(21,23,28),
+                ForeColor=System.Drawing.Color.FromArgb(242,244,248),
                 ShowImageMargin=false,
                 Padding=new Forms.Padding(4)
             };
