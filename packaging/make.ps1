@@ -12,5 +12,5 @@ if (-not (Test-Path -LiteralPath 'build\wix\light.exe')) {
 }
 & .\build\wix\candle.exe -nologo -out build\HD2Call.wixobj packaging\HD2Call.wxs
 if ($LASTEXITCODE) { throw 'candle failed' }
-& .\build\wix\light.exe -nologo -cultures:zh-cn -ext WixUIExtension -ext WixUtilExtension -pdbout build\HD2Call.wixpdb -out dist\HD2Call-1.3.4.msi build\HD2Call.wixobj
+& .\build\wix\light.exe -nologo -cultures:zh-cn -ext WixUIExtension -ext WixUtilExtension -pdbout build\HD2Call.wixpdb -out dist\HD2Call-1.4.0.msi build\HD2Call.wixobj
 if ($LASTEXITCODE) { throw 'light failed' }

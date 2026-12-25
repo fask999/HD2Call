@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="28AE18EE-3AE8-4EAF-B0C1-A00114C8BD13" Name="HD2Call" Language="2052" Codepage="936" Version="1.3.4"
+  <Product Id="F0691F95-07E6-4F88-830E-9FDCC1856BED" Name="HD2Call" Language="2052" Codepage="936" Version="1.4.0"
            Manufacturer="HD2Call" UpgradeCode="2583E3D4-BA3A-41F3-851E-6911B3C7F80D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
              Description="HD2Call 方向指令启动器" SummaryCodepage="936" Languages="2052"/>

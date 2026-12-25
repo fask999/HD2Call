@@ -16,22 +16,24 @@ namespace HD2Call
 {
     internal class Sheet : Window
     {
-        protected TextBlock message = UI.Wrap("", 12, UI.Red);
+        protected TextBlock message = UI.Wrap("", 12, UI.Palette.InkRed);
         protected Button confirm;
         private readonly StackPanel content = UI.V();
         private readonly Grid buttons = new Grid();
         private readonly Border rootFrame;
+        private readonly ScrollViewer bodyScroll;
         internal Sheet(string title, double width, double height, string _unused = null)
         {
+            GlassPalette p = UI.Palette;
             UI.WindowBase(this, title, width, height, false, ApplyBackdropState);
             ShowInTaskbar = false;
 
-            var closeBtn = UI.IconBtn("close", "关闭", Close, 12.5, UI.Muted);
+            var closeBtn = UI.IconBtn("close", "关闭", Close, 12.5, p.InkMuted);
             closeBtn.Tag = "close";
             closeBtn.Width = 30;
             closeBtn.Height = 28;
 
-            var titleRow = UI.Margin(UI.Row(new double[] { -1, 0 }, UI.T(title, 15, UI.Text, true), closeBtn), 22, 0, 12);
+            var titleRow = UI.Margin(UI.Row(new double[] { -1, 0 }, UI.T(title, 15, p.InkText, true), closeBtn), 22, 0, 12);
             var headerGrid = new Grid { Background = Brushes.Transparent };
             headerGrid.Children.Add(titleRow);
             UI.Drag(headerGrid, this);
@@ -46,22 +48,22 @@ namespace HD2Call
             var footerInner = UI.Rows(new double[] { 0, 0 }, message, buttons);
             var footerBar = UI.Margin(footerInner, 22, 13, 22, 15);
 
+            bodyScroll = UI.Scroll(UI.Margin(content, 22, 14, 22, 14));
             var layout = UI.Rows(new double[] { 48, 1, -1, 1, 0 },
                 headerGrid,
-                UI.Divider("#12FFFFFF"),
-                UI.Scroll(UI.Margin(content, 22, 14, 22, 14)),
-                UI.Divider("#12FFFFFF"),
+                UI.Divider(p.BorderDivider),
+                bodyScroll,
+                UI.Divider(p.BorderDivider),
                 footerBar);
 
             var layer = new Grid();
-            layer.Children.Add(UI.SpecularTopLine(14));
+            layer.Children.Add(UI.SpecularTopLine(14, p));
             layer.Children.Add(layout);
 
-            // Single cohesive translucent frosted-glass canvas (no 3-band opaque boxes or neon beam)
             rootFrame = new Border {
                 Child = layer,
-                Background = UI.B(UI.GlassSheet),
-                BorderBrush = UI.B("#1EFFFFFF"),
+                Background = UI.B(p.GlassSheet),
+                BorderBrush = UI.B(p.BorderSheet),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(UI.WindowCornerRadius),
                 SnapsToDevicePixels = true
@@ -71,9 +73,11 @@ namespace HD2Call
             UI.RevealOnRender(this, content, 5, 145);
             KeyDown += delegate(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
         }
+        protected void ScrollBodyToTop() { bodyScroll.ScrollToTop(); }
         private void ApplyBackdropState(bool active)
         {
-            rootFrame.Background = UI.B(active ? UI.GlassSheet : UI.Base);
+            GlassPalette p = UI.Palette;
+            rootFrame.Background = UI.B(active ? p.GlassSheet : p.SurfaceWindow);
         }
         protected void Warn(string text)
         {
@@ -87,10 +91,12 @@ namespace HD2Call
             confirm = UI.Btn(save, click, style);
             confirm.MinWidth = 88;
             confirm.IsDefault = !danger;
+            AutomationProperties.SetName(confirm, save);
             if (showCancel)
             {
                 var cancel = UI.Btn("取消", Close, "normal");
                 cancel.MinWidth = 72;
+                AutomationProperties.SetName(cancel, "取消");
                 buttons.Children.Add(UI.Row(new double[] { -1, 0, 0 }, left, UI.Margin(cancel, 0, 0, 8), confirm));
             }
             else
@@ -101,14 +107,14 @@ namespace HD2Call
         protected void Accept() { DialogResult = true; }
         protected static TextBlock SectionTitle(string text, double top = 0, double bottom = 7)
         {
-            return UI.Margin(UI.T(text, 11.5, UI.Muted, true), 0, top, 0, bottom);
+            return UI.Margin(UI.T(text, 11.5, UI.Palette.InkMuted, true), 0, top, 0, bottom);
         }
         protected static FrameworkElement Label(string text, FrameworkElement child, double top = 8, double bottom = 5)
         {
             AutomationProperties.SetName(child, text);
             var seq = child as SequenceBox;
             if (seq != null) seq.SetAccessibleName(text);
-            return UI.V(UI.Margin(UI.T(text, 12, UI.Sub, false), 0, top, 0, bottom), child);
+            return UI.V(UI.Margin(UI.T(text, 12, UI.Palette.InkSub, false), 0, top, 0, bottom), child);
         }
         protected static ComboBox Options(string[] choices, int index)
         {
@@ -122,11 +128,12 @@ namespace HD2Call
 
     internal sealed class ConfirmSheet : Sheet
     {
-        internal ConfirmSheet(string title, string body, string action) : base(title, 408, 212)
+        internal ConfirmSheet(string title, string body, string action, double height = 212) : base(title, 424, height)
         {
+            GlassPalette p = UI.Palette;
             Add(UI.Margin(UI.Row(new double[] { 0, -1 },
-                UI.Margin(UI.Glyph("warn", 17, UI.Red, 1.65), 0, 2, 12, 0),
-                UI.Wrap(body, 13, UI.Text)), 0, 8));
+                UI.Margin(UI.Glyph("warn", 17, p.InkRed, 1.65), 0, 2, 12, 0),
+                UI.Wrap(body, 13, p.InkText)), 0, 8));
             Footer(action, Accept, null, true);
         }
     }
@@ -136,10 +143,11 @@ namespace HD2Call
         internal NoticeSheet(string title, string body, string action = "知道了", bool warning = true)
             : base(title, 424, 216)
         {
-            string tone = warning ? UI.Amber : UI.Sub;
+            GlassPalette p = UI.Palette;
+            string tone = warning ? p.InkAmber : p.InkSub;
             Add(UI.Margin(UI.Row(new double[] { 0, -1 },
                 UI.Margin(UI.Glyph(warning ? "warn" : "info", 17, tone, 1.65), 0, 2, 12, 0),
-                UI.Wrap(body, 13, UI.Text)), 0, 8));
+                UI.Wrap(body, 13, p.InkText)), 0, 8));
             Footer(action, Accept, null, false, false, true);
         }
     }
@@ -148,22 +156,25 @@ namespace HD2Call
     {
         private readonly Border ring, pad;
         private readonly StackPanel slots = UI.H();
-        private readonly TextBlock prompt = UI.T("", 11.5, UI.Muted);
-        private readonly TextBlock count = UI.T("", 11, UI.Muted, false);
+        private readonly TextBlock prompt = UI.T("", 11.5, UI.Palette.InkMuted);
+        private readonly TextBlock count = UI.T("", 11, UI.Palette.InkMuted, false);
         private readonly int max;
         private readonly bool prefixStyle;
+        private readonly string directionMode;
         internal string Prefix = "";
         internal string Suffix = "";
         internal event Action Changed;
         internal string Code { get { return Prefix + Suffix; } }
         internal void SetAccessibleName(string name) { AutomationProperties.SetName(pad, name); }
-        internal SequenceBox(int limit, bool prefixStyle = false)
+        internal SequenceBox(int limit, bool prefixStyle = false, string directionMode = "wasd")
         {
+            GlassPalette p = UI.Palette;
             max = limit;
             this.prefixStyle = prefixStyle;
+            this.directionMode = Rules.NormalizeDirectionKeys(directionMode);
             pad = new Border {
-                Background = UI.B(UI.Input),
-                BorderBrush = UI.B("#18FFFFFF"),
+                Background = UI.B(p.SurfaceInput),
+                BorderBrush = UI.B(p.BorderHairline),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 Focusable = true,
@@ -173,7 +184,7 @@ namespace HD2Call
             };
 
             ring = new Border {
-                BorderBrush = UI.B("#28FFFFFF"),
+                BorderBrush = UI.B(p.BorderRing),
                 BorderThickness = new Thickness(1.5),
                 CornerRadius = new CornerRadius(8.5),
                 Margin = new Thickness(-1.5),
@@ -199,17 +210,19 @@ namespace HD2Call
             padHost.Children.Add(pad);
 
             pad.MouseLeftButtonDown += delegate { pad.Focus(); };
-            pad.MouseEnter += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B("#2AFFFFFF"); };
-            pad.MouseLeave += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B("#18FFFFFF"); };
+            pad.MouseEnter += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B(UI.Palette.BorderHover); };
+            pad.MouseLeave += delegate { if (!pad.IsKeyboardFocused && Code.Length <= max) pad.BorderBrush = UI.B(UI.Palette.BorderHairline); };
             pad.GotKeyboardFocus += delegate {
-                pad.BorderBrush = UI.B(Code.Length > max ? UI.Red : "#48FFFFFF");
-                pad.Background = UI.B("#52000000");
+                GlassPalette cur = UI.Palette;
+                pad.BorderBrush = UI.B(Code.Length > max ? cur.InkRed : cur.BorderFocus);
+                pad.Background = UI.B(cur.SurfaceInputFocus);
                 UI.FadeTo(ring, 0.55, 120);
                 Update();
             };
             pad.LostKeyboardFocus += delegate {
-                pad.BorderBrush = UI.B(Code.Length > max ? UI.Red : "#18FFFFFF");
-                pad.Background = UI.B(UI.Input);
+                GlassPalette cur = UI.Palette;
+                pad.BorderBrush = UI.B(Code.Length > max ? cur.InkRed : cur.BorderHairline);
+                pad.Background = UI.B(cur.SurfaceInput);
                 UI.FadeTo(ring, 0, 120);
                 Update();
             };
@@ -242,7 +255,7 @@ namespace HD2Call
                     k == Key.LeftAlt || k == Key.RightAlt || k == Key.LWin || k == Key.RWin ||
                     k == Key.Capital || k == Key.NumLock || k == Key.Scroll)
                     return;
-                char dir = Keys.Direction(KeyInterop.VirtualKeyFromKey(k));
+                char dir = Keys.Direction(KeyInterop.VirtualKeyFromKey(k), this.directionMode);
                 if (dir != '\0')
                 {
                     if (Code.Length < max) { Suffix += dir; Update(true); }
@@ -252,7 +265,7 @@ namespace HD2Call
                 UI.Shake(pad, 3, 100);
             };
 
-            var clear = UI.IconBtn("reset", "清空录入", null, 14, UI.Muted);
+            var clear = UI.IconBtn("reset", "清空录入", null, 14, p.InkMuted);
             clear.Click += delegate { UI.Pop(clear, 0.86, 110); Suffix = ""; pad.Focus(); Update(); };
             clear.Width = 32;
             clear.Height = 32;
@@ -262,6 +275,7 @@ namespace HD2Call
         }
         internal void Update(bool animateLast = false)
         {
+            GlassPalette p = UI.Palette;
             bool focused = pad.IsKeyboardFocused;
             string current = Code;
             bool overflow = current.Length > max;
@@ -272,7 +286,7 @@ namespace HD2Call
 
             for (int i = 0; i < Prefix.Length; i++)
             {
-                var cap = UI.Keycap(Prefix[i], KeycapState.Prefix, capSize);
+                var cap = UI.Keycap(Prefix[i], KeycapState.Prefix, capSize, p);
                 bool hasNext = i < Prefix.Length - 1 || Suffix.Length > 0 || Prefix.Length < max;
                 slots.Children.Add(UI.Margin(cap, 0, 0, hasNext ? gap : 0));
             }
@@ -282,7 +296,7 @@ namespace HD2Call
                 var sep = new Border {
                     Width = 1,
                     Height = 16,
-                    Background = UI.B("#1FFFFFFF"),
+                    Background = UI.B(p.BorderDivider),
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(1, 0, gap + 1, 0)
                 };
@@ -291,7 +305,7 @@ namespace HD2Call
 
             for (int i = 0; i < Suffix.Length; i++)
             {
-                var cap = UI.Keycap(Suffix[i], prefixStyle ? KeycapState.Prefix : KeycapState.Idle, capSize);
+                var cap = UI.Keycap(Suffix[i], prefixStyle ? KeycapState.Prefix : KeycapState.Idle, capSize, p);
                 if (animateLast && i == Suffix.Length - 1) UI.Pop(cap, 0.84, 110);
                 bool hasNext = Prefix.Length + i < current.Length - 1 || Prefix.Length + i < max - 1;
                 slots.Children.Add(UI.Margin(cap, 0, 0, hasNext ? gap : 0));
@@ -307,16 +321,16 @@ namespace HD2Call
                         Width = capSize,
                         Height = capSize,
                         CornerRadius = new CornerRadius(5),
-                        BorderBrush = UI.B("#B8FFFFFF"),
+                        BorderBrush = UI.B(p.CursorBorder),
                         BorderThickness = new Thickness(1),
-                        Background = UI.B("#14FFFFFF"),
+                        Background = UI.B(p.CursorBg),
                         VerticalAlignment = VerticalAlignment.Center,
                         SnapsToDevicePixels = true,
                         Child = new Border {
                             Width = 10,
                             Height = 1.5,
                             CornerRadius = new CornerRadius(1),
-                            Background = UI.B("#D8FFFFFF"),
+                            Background = UI.B(p.CursorBar),
                             HorizontalAlignment = HorizontalAlignment.Center,
                             VerticalAlignment = VerticalAlignment.Bottom,
                             Margin = new Thickness(0, 0, 0, 4)
@@ -330,10 +344,10 @@ namespace HD2Call
                         Height = capSize,
                         RadiusX = 5,
                         RadiusY = 5,
-                        Stroke = UI.B(focused ? "#22FFFFFF" : "#14FFFFFF"),
+                        Stroke = UI.B(focused ? p.BorderHover : p.EmptyKeyBorder),
                         StrokeThickness = 1,
                         StrokeDashArray = new DoubleCollection { 2.5, 2.5 },
-                        Fill = UI.B("#06FFFFFF"),
+                        Fill = UI.B(p.EmptyKeyBg),
                         VerticalAlignment = VerticalAlignment.Center,
                         SnapsToDevicePixels = true
                     };
@@ -343,8 +357,9 @@ namespace HD2Call
 
             if (Suffix == "")
             {
-                prompt.Text = focused ? (max >= 8 ? "按 WASD 录入 · 退格撤回" : "按 WASD") : "点击录入";
-                prompt.Foreground = UI.B(focused ? UI.Sub : UI.Muted);
+                string keyPrompt = directionMode == "arrows" ? "方向键" : directionMode == "both" ? "WASD / 方向键" : "WASD";
+                prompt.Text = focused ? (max >= 8 ? "按 " + keyPrompt + " 录入 · 退格撤回" : "按 " + keyPrompt) : "点击录入";
+                prompt.Foreground = UI.B(focused ? p.InkSub : p.InkMuted);
                 prompt.Visibility = Visibility.Visible;
             }
             else
@@ -356,13 +371,13 @@ namespace HD2Call
             count.Text = current.Length + " / " + max;
             if (overflow)
             {
-                count.Foreground = UI.B(UI.Red);
-                pad.BorderBrush = UI.B(UI.Red);
+                count.Foreground = UI.B(p.InkRed);
+                pad.BorderBrush = UI.B(p.InkRed);
             }
             else
             {
-                count.Foreground = UI.B(focused && current.Length > 0 ? UI.Sub : UI.Muted);
-                pad.BorderBrush = UI.B(focused ? "#48FFFFFF" : (pad.IsMouseOver ? "#2AFFFFFF" : "#18FFFFFF"));
+                count.Foreground = UI.B(focused && current.Length > 0 ? p.InkSub : p.InkMuted);
+                pad.BorderBrush = UI.B(focused ? p.BorderFocus : (pad.IsMouseOver ? p.BorderHover : p.BorderHairline));
             }
 
             if (Changed != null) Changed();
@@ -375,11 +390,13 @@ namespace HD2Call
         internal int Trigger, Mask;
         internal event Action Recorded;
         private readonly bool triggerMode;
+        private readonly Func<string> directionModeProvider;
         private int waiting;
-        internal KeyCapture(bool trigger)
+        internal KeyCapture(bool trigger, Func<string> directionModeProvider = null)
         {
             SetResourceReference(StyleProperty, typeof(TextBox));
             triggerMode = trigger;
+            this.directionModeProvider = directionModeProvider;
             IsReadOnly = true;
             IsReadOnlyCaretVisible = false;
             InputMethod.SetIsInputMethodEnabled(this, false);
@@ -387,6 +404,10 @@ namespace HD2Call
             LostKeyboardFocus += delegate { waiting = 0; RenderValue(); };
             PreviewKeyDown += OnDown;
             PreviewKeyUp += OnUp;
+        }
+        private string CurrentDirectionMode()
+        {
+            return directionModeProvider != null ? Rules.NormalizeDirectionKeys(directionModeProvider()) : "wasd";
         }
         private static int Vk(KeyEventArgs e) { return KeyInterop.VirtualKeyFromKey(e.Key == Key.System ? e.SystemKey : e.Key); }
         private void OnDown(object sender, KeyEventArgs e)
@@ -410,14 +431,22 @@ namespace HD2Call
                 return;
             }
             waiting = 0;
-            if (triggerMode && !Keys.ValidTrigger(key)) { Trigger = 0; Value = ""; Text = "请避开 W、A、S、D 和 Esc"; return; }
+            string dirMode = CurrentDirectionMode();
+            if (triggerMode && !Keys.ValidTrigger(key, dirMode))
+            {
+                Trigger = 0; Value = "";
+                Text = dirMode == "arrows" ? "请避开方向键和 Esc"
+                    : dirMode == "both" ? "请避开 W、A、S、D、方向键和 Esc"
+                    : "请避开 W、A、S、D 和 Esc";
+                return;
+            }
             if (key < 8 || key >= 255) return;
             Set(key, Desktop.Modifiers());
         }
         private void OnUp(object sender, KeyEventArgs e)
         {
             int key = Vk(e);
-            if (triggerMode && waiting == key && Keys.ValidTrigger(key))
+            if (triggerMode && waiting == key && Keys.ValidTrigger(key, CurrentDirectionMode()))
             {
                 waiting = 0; Set(key, 0); e.Handled = true;
             }
@@ -438,23 +467,50 @@ namespace HD2Call
 
     internal sealed class Editor : Sheet
     {
+        private sealed class EntryOption
+        {
+            internal Entry Entry;
+            internal string GroupName;
+            public override string ToString()
+            {
+                string kindName = Rules.KindNames[Array.IndexOf(Rules.Kinds, Entry.Kind)];
+                return Entry.Name + "  ·  " + (String.IsNullOrEmpty(GroupName) ? kindName : GroupName);
+            }
+        }
+
         private readonly Library lib;
         private readonly Entry item;
         private readonly TextBox name = new TextBox { MaxLength = 48 }, note = new TextBox { MaxLength = 160 }, target = new TextBox(), icon = new TextBox();
-        private readonly SequenceBox seq = new SequenceBox(8);
+        private readonly TextBox argsBox = new TextBox();
+        private readonly TextBox workDirBox = new TextBox();
+        private readonly CheckBox newInstanceBox = new CheckBox { Content = "每次启动新实例" };
+        private readonly CheckBox folderNewInstanceBox = new CheckBox { Content = "每次打开新窗口" };
+        private readonly CheckBox silentBox = new CheckBox { Content = "静默后台运行（不显示终端窗口）" };
+        private readonly ComboBox shellCombo;
+        private readonly ComboBox comboPicker = new ComboBox();
+        private readonly StackPanel comboListPanel = UI.V();
+        private readonly TextBlock comboHint = UI.T("", 11.5, UI.Palette.InkMuted);
+        private readonly List<string> comboSteps = new List<string>();
+        private readonly SequenceBox seq;
         private readonly ComboBox kind, category, system;
         private readonly KeyCapture capture = new KeyCapture(false);
         private readonly StackPanel targetSlot = UI.V();
-        private readonly TextBlock targetLabel = UI.T("", 12, UI.Sub, false);
-        private readonly Border hintDot = UI.Dot(UI.Muted, 5.5);
-        private readonly TextBlock hint = UI.T("", 11.5, UI.Muted);
+        private readonly TextBlock targetLabel = UI.T("", 12, UI.Palette.InkSub, false);
+        private readonly Border hintDot = UI.Dot(UI.Palette.InkMuted, 5.5);
+        private readonly TextBlock hint = UI.T("", 11.5, UI.Palette.InkMuted);
         private readonly ContentControl iconPreview = new ContentControl { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         private readonly WrapPanel suggestItems = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-        private readonly TextBlock suggestStatus = UI.Wrap("", 11.5, UI.Sub);
-        private readonly TextBlock suggestPage = UI.T("", 11, UI.Muted, false);
+        private readonly TextBlock suggestStatus = UI.Wrap("", 11.5, UI.Palette.InkSub);
+        private readonly TextBlock suggestPage = UI.T("", 11, UI.Palette.InkMuted, false);
         private readonly Border suggestPanel;
         private readonly Button suggestToggle, suggestMore;
         private readonly Dictionary<string, string> targetDrafts = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly FrameworkElement workDirRow;
+        private readonly StackPanel appAdvPanel = UI.V();
+        private readonly Button appAdvToggle;
+        private TextBlock appAdvLabel;
+        private FrameworkElement appAdvChevron;
+        private bool appAdvOpen;
         private string activeKind;
         private TextBlock suggestToggleLabel;
         private FrameworkElement suggestToggleChevron;
@@ -463,14 +519,15 @@ namespace HD2Call
         private string suggestedForCode;
         private bool suggestOpen, applyingSuggestion;
         private bool changedName, updatingName, ready;
-        private const double CollapsedHeight = 612;
-        private const double ExpandedHeight = 692;
+        private bool syncingNewInst;
+        private const double BaseHeight = 612;
         internal Entry Result { get { return item; } }
         private Category Selected { get { return lib.Groups[category.SelectedIndex]; } }
         private string Type { get { return Rules.Kinds[kind.SelectedIndex]; } }
         internal Editor(Library library, string group, Entry existing = null, FoundApp found = null) :
-            base(existing == null ? "添加战备" : "编辑战备", 564, CollapsedHeight)
+            base(existing == null ? "添加战备" : "编辑战备", 564, BaseHeight)
         {
+            GlassPalette p = UI.Palette;
             lib = library;
             item = existing ?? new Entry { Group = group ?? lib.Groups[0].Id };
             if (found != null)
@@ -480,7 +537,23 @@ namespace HD2Call
                 if (!String.IsNullOrEmpty(found.Kind) && Rules.Kinds.Contains(found.Kind))
                     item.Kind = found.Kind;
             }
+            seq = new SequenceBox(8, false, lib.Settings != null ? lib.Settings.DirectionKeys : "wasd");
             name.Text = item.Name; note.Text = item.Note; icon.Text = item.IconPath;
+            argsBox.Text = item.Arguments ?? "";
+            workDirBox.Text = item.WorkingDir ?? "";
+            newInstanceBox.IsChecked = item.NewInstance;
+            folderNewInstanceBox.IsChecked = item.NewInstance;
+            silentBox.IsChecked = item.Silent;
+            shellCombo = Options(Rules.ScriptShellNames, Math.Max(0, Array.IndexOf(Rules.ScriptShells, Rules.NormalizeScriptShell(item.ScriptShell))));
+            appAdvOpen = !String.IsNullOrWhiteSpace(item.Arguments) || !String.IsNullOrWhiteSpace(item.WorkingDir) || item.NewInstance;
+
+            newInstanceBox.Checked += delegate { if (!syncingNewInst) { syncingNewInst = true; folderNewInstanceBox.IsChecked = true; syncingNewInst = false; } };
+            newInstanceBox.Unchecked += delegate { if (!syncingNewInst) { syncingNewInst = true; folderNewInstanceBox.IsChecked = false; syncingNewInst = false; } };
+            folderNewInstanceBox.Checked += delegate { if (!syncingNewInst) { syncingNewInst = true; newInstanceBox.IsChecked = true; syncingNewInst = false; } };
+            folderNewInstanceBox.Unchecked += delegate { if (!syncingNewInst) { syncingNewInst = true; newInstanceBox.IsChecked = false; syncingNewInst = false; } };
+
+            if (item.Kind == "combo")
+                comboSteps.AddRange(Rules.ParseComboSteps(item.Target));
 
             category = Options(lib.Groups.Select(g => g.Name).ToArray(), lib.Groups.FindIndex(g => g.Id == item.Group));
             kind = Options(Rules.KindNames, Array.IndexOf(Rules.Kinds, item.Kind));
@@ -493,7 +566,7 @@ namespace HD2Call
             system = Options(Rules.CommandNames, sysIndex);
 
             if (item.Kind == "keys") { capture.Value = item.Target; capture.RenderValue(); }
-            else if (item.Kind != "system")
+            else if (item.Kind != "system" && item.Kind != "combo")
             {
                 target.Text = item.Target;
                 targetDrafts[item.Kind] = item.Target;
@@ -511,11 +584,26 @@ namespace HD2Call
                 }
                 RefreshType();
                 RefreshIcon();
+                AdjustEditorHeight();
             };
             system.SelectionChanged += delegate { Suggest(Rules.CommandNames[system.SelectedIndex]); RefreshIcon(); };
             capture.Recorded += delegate { Suggest(Desktop.ChordName(capture.Value)); RefreshIcon(); };
             target.TextChanged += delegate { if (IsTextTargetKind(activeKind)) targetDrafts[activeKind] = target.Text; RefreshIcon(); };
             icon.TextChanged += delegate { RefreshIcon(); };
+            shellCombo.SelectionChanged += delegate {
+                if (Type == "script")
+                    targetLabel.Text = "命令或脚本内容（" + (shellCombo.SelectedIndex == 1 ? "CMD" : "PowerShell") + "）";
+            };
+
+            workDirRow = UI.Row(new double[] { -1, 0 }, workDirBox, UI.Margin(UI.Btn("浏览", BrowseWorkDir), 8));
+            appAdvToggle = BuildAppAdvToggle();
+            var advBody = UI.BoxBrush(
+                UI.Margin(UI.V(
+                    Pair(Label("启动参数（可选）", argsBox, 0, 4), Label("工作目录（可选）", workDirRow, 0, 4)),
+                    UI.Margin(newInstanceBox, 0, 8, 0, 0)), 11, 9, 11, 9),
+                UI.B(p.SurfaceSubtle), 7, UI.B(p.BorderHairline));
+            appAdvPanel.Children.Add(UI.Margin(advBody, 0, 6, 0, 0));
+            appAdvPanel.Visibility = appAdvOpen ? Visibility.Visible : Visibility.Collapsed;
 
             seq.Prefix = Selected.Prefix;
             seq.Suffix = item.Code.Length >= seq.Prefix.Length ? item.Code.Substring(seq.Prefix.Length) : "";
@@ -549,22 +637,22 @@ namespace HD2Call
             var hintRow = UI.Margin(UI.Row(new double[] { 12, -1 }, hintDot, hint), 2, 7, 0, 0);
             suggestPanel = BuildSuggestPanel(out suggestMore);
 
-            var reset = UI.IconBtn("reset", "使用默认图标", delegate { icon.Clear(); }, 14, UI.Muted);
+            var reset = UI.IconBtn("reset", "使用默认图标", delegate { icon.Clear(); }, 14, p.InkMuted);
             var iconRow = UI.Row(new double[] { -1, 0, 0 }, icon, UI.Margin(UI.Btn("浏览", BrowseIcon), 8), UI.Margin(reset, 4));
 
             Add(
                 identityRow,
-                UI.Margin(UI.Divider("#10FFFFFF"), 0, 8, 0, 6),
+                UI.Margin(UI.Divider(p.BorderSoft), 0, 8, 0, 6),
                 seqHeader,
                 seq,
                 hintRow,
                 suggestPanel,
-                UI.Margin(UI.Divider("#10FFFFFF"), 0, 8, 0, 6),
+                UI.Margin(UI.Divider(p.BorderSoft), 0, 8, 0, 6),
                 SectionTitle("目标配置", 0, 1),
                 Label("操作类型", kind, 3, 3),
                 UI.Margin(targetLabel, 0, 5, 0, 3),
                 targetSlot,
-                UI.Margin(UI.Divider("#10FFFFFF"), 0, 8, 0, 6),
+                UI.Margin(UI.Divider(p.BorderSoft), 0, 8, 0, 6),
                 SectionTitle("可选信息", 0, 1),
                 Label("描述（可选）", note, 3, 3),
                 Label("自定义图标（可选）", iconRow, 5, 0)
@@ -572,17 +660,26 @@ namespace HD2Call
 
             Footer("保存战备", Save);
             Loaded += delegate {
-                if (suggestOpen) AdjustEditorHeight(true);
+                AdjustEditorHeight();
                 ClampTopToWorkArea();
             };
             RefreshType();
             RefreshIcon();
+            AdjustEditorHeight();
             seq.Update();
             ready = true;
         }
         private static bool IsTextTargetKind(string k)
         {
-            return k == "app" || k == "file" || k == "folder" || k == "web";
+            return k == "app" || k == "file" || k == "folder" || k == "web" || k == "script";
+        }
+        private static void Detach(UIElement el)
+        {
+            if (el == null) return;
+            FrameworkElement fe = el as FrameworkElement;
+            if (fe == null) return;
+            Panel panel = fe.Parent as Panel;
+            if (panel != null) panel.Children.Remove(fe);
         }
         private static string FirstDroppedPath(DragEventArgs e)
         {
@@ -636,17 +733,42 @@ namespace HD2Call
         {
             var preview = new Entry {
                 Kind = Type,
-                Target = Type == "system" ? Rules.Commands[system.SelectedIndex] : Type == "keys" ? capture.Value : target.Text.Trim().Trim('"'),
+                Target = Type == "system" ? Rules.Commands[system.SelectedIndex]
+                    : Type == "keys" ? capture.Value
+                    : Type == "combo" ? Rules.FormatComboSteps(comboSteps)
+                    : target.Text.Trim().Trim('"'),
                 IconPath = icon.Text.Trim().Trim('"')
             };
             var visual = UI.EntryIcon(preview, 42);
             iconPreview.Content = visual;
             if (ready) UI.Pop(visual, 0.88, 120);
         }
+        private Button BuildAppAdvToggle()
+        {
+            GlassPalette p = UI.Palette;
+            appAdvLabel = UI.T("高级选项（启动参数 · 工作目录 · 新实例）", 11.5, p.InkSub, false);
+            appAdvChevron = UI.Glyph("chevron", 10, p.InkMuted, 1.8);
+            appAdvChevron.RenderTransformOrigin = new Point(0.5, 0.5);
+            appAdvChevron.RenderTransform = new RotateTransform(appAdvOpen ? -90 : 90);
+            var btn = UI.Btn(UI.H(appAdvLabel, UI.Margin(appAdvChevron, 6, 0, 0, 0)), delegate {
+                appAdvOpen = !appAdvOpen;
+                appAdvPanel.Visibility = appAdvOpen ? Visibility.Visible : Visibility.Collapsed;
+                appAdvChevron.RenderTransform = new RotateTransform(appAdvOpen ? -90 : 90);
+                AdjustEditorHeight();
+            }, "bare");
+            btn.Height = 24;
+            btn.HorizontalAlignment = HorizontalAlignment.Left;
+            btn.Margin = new Thickness(0, 5, 0, 0);
+            btn.MouseEnter += delegate { appAdvLabel.Foreground = UI.B(UI.Palette.InkText); };
+            btn.MouseLeave += delegate { appAdvLabel.Foreground = UI.B(UI.Palette.InkSub); };
+            AutomationProperties.SetName(btn, "高级选项");
+            return btn;
+        }
         private Button BuildSuggestToggle()
         {
-            suggestToggleLabel = UI.T("推荐指令", 11.5, UI.Sub, false);
-            suggestToggleChevron = UI.Glyph("chevron", 10, UI.Muted, 1.8);
+            GlassPalette p = UI.Palette;
+            suggestToggleLabel = UI.T("推荐指令", 11.5, p.InkSub, false);
+            suggestToggleChevron = UI.Glyph("chevron", 10, p.InkMuted, 1.8);
             suggestToggleChevron.RenderTransformOrigin = new Point(0.5, 0.5);
             suggestToggleChevron.RenderTransform = new RotateTransform(90);
             var btn = UI.Btn(UI.H(suggestToggleLabel, UI.Margin(suggestToggleChevron, 5, 0, 0, 0)), ToggleSuggestions, "suggest-toggle");
@@ -661,64 +783,71 @@ namespace HD2Call
         }
         private void UpdateSuggestToggleVisual(Button btn, bool hovered)
         {
+            GlassPalette p = UI.Palette;
             if (suggestOpen)
             {
-                btn.Background = UI.B(hovered ? "#1EFFFFFF" : "#14FFFFFF");
-                btn.BorderBrush = UI.B(hovered ? "#34FFFFFF" : "#24FFFFFF");
-                suggestToggleLabel.Foreground = UI.B(UI.Text);
+                btn.Background = UI.B(hovered ? p.SurfaceCardHover : p.SurfaceChipActive);
+                btn.BorderBrush = UI.B(hovered ? p.BorderHover : p.BorderChipActive);
+                suggestToggleLabel.Foreground = UI.B(p.InkText);
                 suggestToggleChevron.RenderTransform = new RotateTransform(-90);
             }
             else
             {
-                btn.Background = UI.B(hovered ? "#14FFFFFF" : "#0BFFFFFF");
-                btn.BorderBrush = UI.B(hovered ? "#28FFFFFF" : "#18FFFFFF");
-                suggestToggleLabel.Foreground = UI.B(hovered ? UI.Text : UI.Sub);
+                btn.Background = UI.B(hovered ? p.SurfaceCardHover : p.SurfaceChip);
+                btn.BorderBrush = UI.B(hovered ? p.BorderHover : p.BorderHairline);
+                suggestToggleLabel.Foreground = UI.B(hovered ? p.InkText : p.InkSub);
                 suggestToggleChevron.RenderTransform = new RotateTransform(90);
             }
         }
-        private static Button BuildSuggestAction(string text, string color, bool bordered, Action click)
+        private static Button BuildSuggestAction(string text, bool muted, bool bordered, Action click)
         {
+            GlassPalette p = UI.Palette;
+            string color = muted ? p.InkMuted : p.InkSub;
             var label = UI.T(text, 11, color, false);
             var btn = UI.Btn(label, click, "suggest-action");
             btn.Height = 22;
             btn.Padding = new Thickness(8, 0, 8, 0);
             btn.Background = Brushes.Transparent;
-            btn.BorderBrush = bordered ? UI.B("#1CFFFFFF") : Brushes.Transparent;
+            btn.BorderBrush = bordered ? UI.B(p.BorderHairline) : Brushes.Transparent;
             btn.MouseEnter += delegate {
-                btn.Background = UI.B("#12FFFFFF");
-                btn.BorderBrush = bordered ? UI.B("#30FFFFFF") : Brushes.Transparent;
-                label.Foreground = UI.B(UI.Text);
+                GlassPalette cur = UI.Palette;
+                btn.Background = UI.B(cur.SurfaceCardHover);
+                btn.BorderBrush = bordered ? UI.B(cur.BorderHover) : Brushes.Transparent;
+                label.Foreground = UI.B(cur.InkText);
             };
             btn.MouseLeave += delegate {
+                GlassPalette cur = UI.Palette;
                 btn.Background = Brushes.Transparent;
-                btn.BorderBrush = bordered ? UI.B("#1CFFFFFF") : Brushes.Transparent;
-                label.Foreground = UI.B(color);
+                btn.BorderBrush = bordered ? UI.B(cur.BorderHairline) : Brushes.Transparent;
+                label.Foreground = UI.B(muted ? cur.InkMuted : cur.InkSub);
             };
             AutomationProperties.SetName(btn, text);
             return btn;
         }
         private Border BuildSuggestPanel(out Button moreButton)
         {
+            GlassPalette p = UI.Palette;
             suggestStatus.LineHeight = 17;
-            moreButton = BuildSuggestAction("换一组", UI.Sub, true, NextSuggestionPage);
-            var closeButton = BuildSuggestAction("收起", UI.Muted, false, CloseSuggestions);
+            moreButton = BuildSuggestAction("换一组", false, true, NextSuggestionPage);
+            var closeButton = BuildSuggestAction("收起", true, false, CloseSuggestions);
             var header = UI.Row(new double[] { 0, 0, -1, 0, 0 },
-                UI.T("推荐后缀", 11, UI.Muted, false),
+                UI.T("推荐后缀", 11, p.InkMuted, false),
                 UI.Margin(suggestPage, 7, 0, 0, 0),
                 null,
                 UI.Margin(moreButton, 0, 0, 6, 0),
                 closeButton);
             var body = UI.V(header, UI.Margin(suggestItems, 0, 6, 0, 0), UI.Margin(suggestStatus, 0, 5, 0, 0));
-            var panel = UI.BoxBrush(UI.Margin(body, 11, 7, 11, 7), UI.B("#0AFFFFFF"), 7, UI.B("#18FFFFFF"));
+            var panel = UI.BoxBrush(UI.Margin(body, 11, 7, 11, 7), UI.B(p.SurfaceSubtle), 7, UI.B(p.BorderHairline));
             panel.Margin = new Thickness(0, 8, 0, 0);
             panel.Visibility = Visibility.Collapsed;
             return panel;
         }
         private Button BuildSuggestionChip(string suffix)
         {
+            GlassPalette p = UI.Palette;
             var caps = UI.H();
             for (int i = 0; i < suffix.Length; i++)
-                caps.Children.Add(UI.Margin(UI.Keycap(suffix[i], KeycapState.Idle, 17), 0, 0, i == suffix.Length - 1 ? 0 : 2.5));
+                caps.Children.Add(UI.Margin(UI.Keycap(suffix[i], KeycapState.Idle, 17, p), 0, 0, i == suffix.Length - 1 ? 0 : 2.5));
             var btn = UI.Btn(caps, delegate { ApplySuggestion(suffix); }, "suggestion");
             btn.PreviewMouseDoubleClick += delegate(object sender, MouseButtonEventArgs e) {
                 if (e.ChangedButton == MouseButton.Left) e.Handled = true;
@@ -727,13 +856,13 @@ namespace HD2Call
             btn.MinWidth = 42;
             btn.Padding = new Thickness(8, 0, 8, 0);
             btn.Margin = new Thickness(0, 0, 7, 6);
-            btn.Background = UI.B("#0DFFFFFF");
-            btn.BorderBrush = UI.B("#1AFFFFFF");
+            btn.Background = UI.B(p.SurfaceChip);
+            btn.BorderBrush = UI.B(p.BorderHairline);
             string arrows = Keys.Arrows(suffix);
             btn.ToolTip = arrows + "  ·  " + suffix + "\n点击填入后续方向";
             AutomationProperties.SetName(btn, "推荐后缀 " + arrows + " " + suffix);
-            btn.MouseEnter += delegate { btn.Background = UI.B("#1AFFFFFF"); btn.BorderBrush = UI.B("#32FFFFFF"); };
-            btn.MouseLeave += delegate { btn.Background = UI.B("#0DFFFFFF"); if (!btn.IsKeyboardFocused) btn.BorderBrush = UI.B("#1AFFFFFF"); };
+            btn.MouseEnter += delegate { btn.Background = UI.B(UI.Palette.SurfaceCardHover); btn.BorderBrush = UI.B(UI.Palette.BorderHover); };
+            btn.MouseLeave += delegate { btn.Background = UI.B(UI.Palette.SurfaceChip); if (!btn.IsKeyboardFocused) btn.BorderBrush = UI.B(UI.Palette.BorderHairline); };
             return btn;
         }
         private void ToggleSuggestions()
@@ -746,7 +875,7 @@ namespace HD2Call
                 suggestPanel.Visibility = Visibility.Visible;
                 UpdateSuggestToggleVisual(suggestToggle, suggestToggle.IsMouseOver);
                 RefreshSuggestions(true);
-                AdjustEditorHeight(true);
+                AdjustEditorHeight();
             }
         }
         private void CloseSuggestions()
@@ -755,13 +884,19 @@ namespace HD2Call
             suggestOffset = 0;
             suggestPanel.Visibility = Visibility.Collapsed;
             UpdateSuggestToggleVisual(suggestToggle, suggestToggle.IsMouseOver);
-            AdjustEditorHeight(false);
+            AdjustEditorHeight();
         }
-        private void AdjustEditorHeight(bool expanded)
+        private void AdjustEditorHeight()
         {
+            double extra = 0;
+            if (suggestOpen) extra += 80;
+            string t = Type;
+            if (t == "app") extra += appAdvOpen ? 160 : 28;
+            else if (t == "folder") extra += 34;
+            else if (t == "script") extra += 192;
+            else if (t == "combo") extra += Math.Min(248, 184 + Math.Max(0, comboSteps.Count - 1) * 28);
             double maxH = SystemParameters.WorkArea.Height - 24;
-            double targetH = expanded ? Math.Min(ExpandedHeight, maxH) : Math.Min(CollapsedHeight, maxH);
-            Height = targetH;
+            Height = Math.Min(BaseHeight + extra, maxH);
             ClampTopToWorkArea();
         }
         private void ClampTopToWorkArea()
@@ -804,6 +939,7 @@ namespace HD2Call
         }
         private void RenderSuggestions()
         {
+            GlassPalette p = UI.Palette;
             suggestItems.Children.Clear();
             var inner = (FrameworkElement)suggestPanel.Child;
             if (!lib.HasUsablePrefix(Selected))
@@ -816,7 +952,7 @@ namespace HD2Call
                 suggestStatus.Text = String.IsNullOrEmpty(reason)
                     ? "当前分类前缀不可用，请先在分类设置中修正。"
                     : "当前分类前缀不可用：" + reason + " 请先在分类设置中修正。";
-                suggestStatus.Foreground = UI.B(UI.Amber);
+                suggestStatus.Foreground = UI.B(p.InkAmber);
                 inner.Margin = new Thickness(11, 7, 11, 7);
                 return;
             }
@@ -830,7 +966,7 @@ namespace HD2Call
                 suggestStatus.Text = prefixBlocked
                     ? "当前分类前缀已被现有指令占用，暂无其他可用组合。"
                     : "当前分类没有其他可用组合。";
-                suggestStatus.Foreground = UI.B(UI.Sub);
+                suggestStatus.Foreground = UI.B(p.InkSub);
                 inner.Margin = new Thickness(11, 7, 11, 7);
                 return;
             }
@@ -855,8 +991,9 @@ namespace HD2Call
         }
         private void Check()
         {
+            GlassPalette p = UI.Palette;
             string problem = Rules.CheckCode(lib.Entries, item.Id, seq.Code, seq.Prefix);
-            string color = seq.Suffix == "" ? UI.Muted : problem == null ? UI.Mint : UI.Red;
+            string color = seq.Suffix == "" ? p.InkMuted : problem == null ? p.InkMint : p.InkRed;
             hint.Text = seq.Suffix == ""
                 ? (seq.Prefix != "" ? "浅灰键为固定分类前缀，只需录入后续方向。" : "请先为这个分类设置前缀。")
                 : problem ?? "指令可用";
@@ -875,16 +1012,190 @@ namespace HD2Call
                 changedName = false;
             }
         }
-        private void RefreshType()
+        private void ResetTargetTextBoxStyle(bool scriptMode)
         {
-            targetSlot.Children.Clear();
-            string type = Type;
-            if (type == "system") { targetLabel.Text = "系统操作"; targetSlot.Children.Add(system); Suggest(Rules.CommandNames[system.SelectedIndex]); }
-            else if (type == "keys") { targetLabel.Text = "要发送的快捷键"; capture.RenderValue(); targetSlot.Children.Add(capture); }
+            if (scriptMode)
+            {
+                target.FontFamily = UI.MonoFont;
+                target.FontSize = 12.5;
+                target.Height = 56;
+                target.TextWrapping = TextWrapping.Wrap;
+                target.VerticalContentAlignment = VerticalAlignment.Top;
+                target.Padding = new Thickness(10, 8, 10, 8);
+                target.ToolTip = "PowerShell 示例：Get-Date  |  CMD 示例：echo hello";
+            }
             else
             {
-                targetLabel.Text = type == "web" ? "网址（https:// 或 http://）" : type == "app" ? "应用路径或快捷方式" : "目标路径";
-                if (target.Parent != null) ((Panel)target.Parent).Children.Remove(target);
+                target.FontFamily = UI.Font;
+                target.FontSize = 13;
+                target.Height = 34;
+                target.TextWrapping = TextWrapping.NoWrap;
+                target.VerticalContentAlignment = VerticalAlignment.Center;
+                target.Padding = new Thickness(11, 0, 11, 0);
+                target.ToolTip = null;
+            }
+        }
+        private void RefreshComboUI()
+        {
+            GlassPalette p = UI.Palette;
+            comboListPanel.Children.Clear();
+            if (comboSteps.Count == 0)
+            {
+                comboListPanel.Children.Add(UI.Margin(
+                    UI.Center(UI.T("尚未添加步骤，请从下方选择要串联的战备", 11.5, p.InkMuted)), 0, 20, 0, 20));
+            }
+            else
+            {
+                for (int i = 0; i < comboSteps.Count; i++)
+                {
+                    int idx = i;
+                    string stepId = comboSteps[i];
+                    Entry stepEntry = lib.Entries.FirstOrDefault(e => e.Id == stepId);
+                    FrameworkElement iconEl = stepEntry != null
+                        ? UI.EntryIcon(stepEntry, 20, p)
+                        : UI.Glyph("warn", 14, p.InkRed, 1.6);
+                    string titleText = stepEntry != null ? stepEntry.Name : "已失效的战备引用";
+                    string kindHint = stepEntry != null
+                        ? Rules.KindNames[Array.IndexOf(Rules.Kinds, stepEntry.Kind)]
+                        : "缺失";
+                    var upBtn = UI.IconBtn("up", "上移步骤", delegate {
+                        string tmp = comboSteps[idx];
+                        comboSteps[idx] = comboSteps[idx - 1];
+                        comboSteps[idx - 1] = tmp;
+                        RefreshComboUI();
+                    }, 11.5, idx > 0 ? p.InkSub : p.InkDim);
+                    upBtn.Width = upBtn.Height = 24;
+                    upBtn.IsEnabled = idx > 0;
+                    var downBtn = UI.IconBtn("down", "下移步骤", delegate {
+                        string tmp = comboSteps[idx];
+                        comboSteps[idx] = comboSteps[idx + 1];
+                        comboSteps[idx + 1] = tmp;
+                        RefreshComboUI();
+                    }, 11.5, idx < comboSteps.Count - 1 ? p.InkSub : p.InkDim);
+                    downBtn.Width = downBtn.Height = 24;
+                    downBtn.IsEnabled = idx < comboSteps.Count - 1;
+                    var delBtn = UI.IconBtn("close", "移除步骤", delegate {
+                        comboSteps.RemoveAt(idx);
+                        RefreshComboUI();
+                    }, 11.5, p.InkMuted);
+                    delBtn.Width = delBtn.Height = 24;
+
+                    var rowGrid = UI.Row(new double[] { 20, 24, -1, 0, 0, 0, 0 },
+                        UI.T((idx + 1).ToString(), 11, p.InkMuted, true),
+                        iconEl,
+                        UI.Margin(UI.T(titleText, 12.5, stepEntry != null ? p.InkText : p.InkRed, false), 6, 0, 6),
+                        UI.Margin(UI.T(kindHint, 10.5, p.InkDim), 0, 0, 8),
+                        upBtn,
+                        downBtn,
+                        delBtn);
+                    var rowBox = UI.BoxBrush(UI.Margin(rowGrid, 9, 4, 6, 4), UI.B(p.SurfaceCard), 6, UI.B(p.BorderSoft));
+                    if (i > 0) rowBox.Margin = new Thickness(0, 4, 0, 0);
+                    comboListPanel.Children.Add(rowBox);
+                }
+            }
+
+            // Build eligible entries excluding self and any entry that would introduce a cycle.
+            var options = new List<EntryOption>();
+            foreach (Entry candidate in lib.Entries)
+            {
+                if (candidate.Id == item.Id) continue;
+                var proposed = new List<string>(comboSteps);
+                proposed.Add(candidate.Id);
+                if (Rules.ValidateCombo(lib.Entries, item.Id, Rules.FormatComboSteps(proposed)) != null) continue;
+                Category cg = lib.Groups.FirstOrDefault(g => g.Id == candidate.Group);
+                options.Add(new EntryOption { Entry = candidate, GroupName = cg != null ? cg.Name : "" });
+            }
+            comboPicker.ItemsSource = options;
+            comboPicker.SelectedIndex = options.Count > 0 ? 0 : -1;
+
+            string validation = Rules.ValidateCombo(lib.Entries, item.Id, Rules.FormatComboSteps(comboSteps));
+            comboHint.Text = validation ?? ("共 " + comboSteps.Count + " 个步骤，按顺序依次执行");
+            comboHint.Foreground = UI.B(validation != null ? (comboSteps.Count == 0 ? p.InkMuted : p.InkRed) : p.InkMint);
+            RefreshIcon();
+        }
+        private void RefreshType()
+        {
+            GlassPalette p = UI.Palette;
+            Detach(system);
+            Detach(capture);
+            Detach(target);
+            Detach(shellCombo);
+            Detach(silentBox);
+            Detach(workDirRow);
+            Detach(appAdvToggle);
+            Detach(appAdvPanel);
+            Detach(folderNewInstanceBox);
+            Detach(comboPicker);
+            Detach(comboListPanel);
+            Detach(comboHint);
+            targetSlot.Children.Clear();
+
+            string type = Type;
+            ResetTargetTextBoxStyle(type == "script");
+
+            if (type == "system")
+            {
+                targetLabel.Text = "系统操作";
+                targetSlot.Children.Add(system);
+                Suggest(Rules.CommandNames[system.SelectedIndex]);
+            }
+            else if (type == "keys")
+            {
+                targetLabel.Text = "要发送的快捷键";
+                capture.RenderValue();
+                targetSlot.Children.Add(capture);
+            }
+            else if (type == "app")
+            {
+                targetLabel.Text = "应用路径或快捷方式";
+                targetSlot.Children.Add(UI.Row(new double[] { -1, 0 }, target, UI.Margin(UI.Btn("浏览", BrowseTarget), 8)));
+                targetSlot.Children.Add(appAdvToggle);
+                appAdvPanel.Visibility = appAdvOpen ? Visibility.Visible : Visibility.Collapsed;
+                targetSlot.Children.Add(appAdvPanel);
+            }
+            else if (type == "folder")
+            {
+                targetLabel.Text = "目标文件夹路径";
+                targetSlot.Children.Add(UI.Row(new double[] { -1, 0 }, target, UI.Margin(UI.Btn("浏览", BrowseTarget), 8)));
+                targetSlot.Children.Add(UI.Margin(folderNewInstanceBox, 0, 6, 0, 0));
+            }
+            else if (type == "script")
+            {
+                targetLabel.Text = "命令或脚本内容（" + (shellCombo.SelectedIndex == 1 ? "CMD" : "PowerShell") + "）";
+                var topOpts = UI.Row(new double[] { 196, -1 },
+                    shellCombo,
+                    UI.Margin(silentBox, 12, 0, 0, 0));
+                targetSlot.Children.Add(UI.Margin(topOpts, 0, 0, 0, 8));
+                targetSlot.Children.Add(target);
+                targetSlot.Children.Add(Label("工作目录（可选）", workDirRow, 8, 4));
+            }
+            else if (type == "combo")
+            {
+                targetLabel.Text = "组合步骤列表（按顺序执行）";
+                var scroll = new ScrollViewer {
+                    Content = UI.Margin(comboListPanel, 6, 6, 6, 6),
+                    MaxHeight = 128,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+                };
+                var frame = UI.BoxBrush(scroll, UI.B(p.SurfaceInput), 7, UI.B(p.BorderHairline));
+                frame.MinHeight = 62;
+                var addBtn = UI.Btn("+ 添加", delegate {
+                    EntryOption opt = comboPicker.SelectedItem as EntryOption;
+                    if (opt == null) return;
+                    comboSteps.Add(opt.Entry.Id);
+                    RefreshComboUI();
+                }, "normal");
+                addBtn.MinWidth = 72;
+                var addRow = UI.Margin(UI.Row(new double[] { -1, 0 }, comboPicker, UI.Margin(addBtn, 8)), 0, 8, 0, 0);
+                targetSlot.Children.Add(frame);
+                targetSlot.Children.Add(addRow);
+                targetSlot.Children.Add(UI.Margin(comboHint, 2, 6, 0, 0));
+                RefreshComboUI();
+            }
+            else
+            {
+                targetLabel.Text = type == "web" ? "网址（https:// 或 http://）" : "目标路径";
                 if (type == "web") targetSlot.Children.Add(target);
                 else targetSlot.Children.Add(UI.Row(new double[] { -1, 0 }, target, UI.Margin(UI.Btn("浏览", BrowseTarget), 8)));
             }
@@ -900,6 +1211,11 @@ namespace HD2Call
             var pick = new OpenFileDialog { Filter = Type == "app" ? "应用和快捷方式|*.exe;*.lnk" : "所有文件|*.*", DereferenceLinks = false };
             if (pick.ShowDialog(this) == true) { target.Text = pick.FileName; Suggest(IOPath.GetFileNameWithoutExtension(target.Text)); }
         }
+        private void BrowseWorkDir()
+        {
+            using (var d = new Forms.FolderBrowserDialog { Description = "选择工作目录", ShowNewFolderButton = false })
+                if (d.ShowDialog(new FormsOwner(this)) == Forms.DialogResult.OK) workDirBox.Text = d.SelectedPath;
+        }
         private void BrowseIcon()
         {
             var pick = new OpenFileDialog { Filter = "图标、图片或应用|*.ico;*.png;*.jpg;*.jpeg;*.exe;*.lnk", DereferenceLinks = false };
@@ -913,8 +1229,18 @@ namespace HD2Call
             if (error != null) { Warn(error); return; }
             item.Group = Selected.Id; item.Name = name.Text.Trim();
             item.Kind = Type; item.Code = seq.Code; item.Note = note.Text.Trim(); item.IconPath = icon.Text.Trim().Trim('"');
-            item.Target = Type == "system" ? Rules.Commands[system.SelectedIndex] : Type == "keys" ? capture.Value : target.Text.Trim().Trim('"');
-            error = Actions.ValidateTarget(item);
+            if (Type == "system") item.Target = Rules.Commands[system.SelectedIndex];
+            else if (Type == "keys") item.Target = capture.Value;
+            else if (Type == "combo") item.Target = Rules.FormatComboSteps(comboSteps);
+            else item.Target = target.Text.Trim().Trim('"');
+
+            item.Arguments = Type == "app" ? argsBox.Text.Trim() : "";
+            item.WorkingDir = (Type == "app" || Type == "script") ? workDirBox.Text.Trim().Trim('"') : "";
+            item.NewInstance = Type == "app" ? newInstanceBox.IsChecked == true : Type == "folder" && folderNewInstanceBox.IsChecked == true;
+            item.ScriptShell = Type == "script" ? Rules.ScriptShells[Math.Max(0, shellCombo.SelectedIndex)] : "powershell";
+            item.Silent = Type == "script" ? silentBox.IsChecked == true : true;
+
+            error = Actions.ValidateTarget(item, lib);
             if (error != null) { Warn(error); return; }
             if (item.IconPath != "" && !File.Exists(item.IconPath)) { Warn("找不到这个图标文件。"); return; }
             if (!lib.Entries.Contains(item)) lib.Entries.Add(item);
@@ -932,14 +1258,17 @@ namespace HD2Call
         private readonly Library lib;
         internal readonly Category Group;
         private readonly TextBox name = new TextBox { MaxLength = 22 };
-        private readonly SequenceBox seq = new SequenceBox(7, true);
+        private readonly SequenceBox seq;
         private readonly StackPanel palette = UI.H();
         private readonly ContentControl preview = new ContentControl();
         private string color;
         internal GroupEditor(Library library, Category group) : base(group == null ? "添加分类" : "编辑分类", 464, 492)
         {
+            GlassPalette p = UI.Palette;
             lib = library;
             Group = group ?? new Category { Color = UI.CategoryPalette[library.Groups.Count % UI.CategoryPalette.Length] };
+            string dirMode = lib.Settings != null ? Rules.NormalizeDirectionKeys(lib.Settings.DirectionKeys) : "wasd";
+            seq = new SequenceBox(7, true, dirMode);
             name.Text = Group.Name;
             color = Group.Color;
             seq.Suffix = Group.Prefix;
@@ -952,19 +1281,20 @@ namespace HD2Call
             Paint();
             UpdatePreview();
 
+            string keyName = dirMode == "arrows" ? "方向键" : dirMode == "both" ? "WASD 或方向键" : "WASD";
             Add(
                 UI.Margin(preview, 0, 2, 0, 4),
-                UI.Margin(UI.Divider("#10FFFFFF"), 0, 12, 0, 6),
+                UI.Margin(UI.Divider(p.BorderSoft), 0, 12, 0, 6),
                 Label("分类名称", name),
                 Label("分类颜色", palette, 12, 6),
                 Label("固定分类前缀（必填）", seq, 12, 6),
-                UI.Margin(UI.Wrap("输入前缀后自动展开此分类，用 WASD 录入 1～7 个方向。修改前缀会同步更新本组指令。", 11.5, UI.Muted), 0, 12)
+                UI.Margin(UI.Wrap("输入前缀后自动展开此分类，用 " + keyName + " 录入 1～7 个方向。修改前缀会同步更新本组指令。", 11.5, p.InkMuted), 0, 12)
             );
 
             Button del = null;
             if (group != null)
             {
-                del = UI.Btn(UI.H(UI.Glyph("trash", 13, UI.Red, 1.6), UI.Margin(UI.T("删除分类", 12.5, UI.Red), 6)), delegate {
+                del = UI.Btn(UI.H(UI.Glyph("trash", 13, p.InkRed, 1.6), UI.Margin(UI.T("删除分类", 12.5, p.InkRed), 6)), delegate {
                     if (lib.Groups.Count == 1) { Warn("至少保留一个分类。"); return; }
                     if (lib.Entries.Any(e => e.Group == group.Id)) { Warn("请先将此分类下的战备移至其他分类或删除。"); return; }
                     var prompt = new ConfirmSheet("删除分类", "确定删除「" + Group.Name + "」吗？", "删除") { Owner = this };
@@ -976,25 +1306,27 @@ namespace HD2Call
         }
         private void UpdatePreview(bool pulse = false)
         {
+            GlassPalette p = UI.Palette;
             string display = String.IsNullOrWhiteSpace(name.Text) ? "新分类预览" : name.Text.Trim();
             var dot = UI.Dot(color, 7);
             FrameworkElement keys = seq.Code.Length > 0
                 ? (FrameworkElement)new Viewbox { Child = UI.Sequence(seq.Code, seq.Code.Length, 20), MaxWidth = 148, StretchDirection = StretchDirection.DownOnly, VerticalAlignment = VerticalAlignment.Center }
-                : UI.T("未录入前缀", 11.5, UI.Muted);
-            var line = UI.Row(new double[] { 0, -1, 0 }, dot, UI.Margin(UI.T(display, 13.5, UI.Text, true), 10, 0, 8), keys);
-            var card = UI.BoxBrush(UI.Margin(line, 14, 11, 12, 11), UI.B("#0AFFFFFF"), 8, UI.B("#18FFFFFF"));
+                : UI.T("未录入前缀", 11.5, p.InkMuted);
+            var line = UI.Row(new double[] { 0, -1, 0 }, dot, UI.Margin(UI.T(display, 13.5, p.InkText, true), 10, 0, 8), keys);
+            var card = UI.BoxBrush(UI.Margin(line, 14, 11, 12, 11), UI.B(p.SurfaceSubtle), 8, UI.B(p.BorderHairline));
             preview.Content = card;
             if (pulse) UI.Pop(dot, 0.72, 120);
         }
         private void Paint(bool animateActive = false)
         {
+            GlassPalette p = UI.Palette;
             palette.Children.Clear();
             foreach (string hex in UI.CategoryPalette)
             {
                 bool active = String.Equals(color, hex, StringComparison.OrdinalIgnoreCase);
                 var inner = UI.Box(null, hex, 10);
                 inner.Width = inner.Height = 18;
-                var ring = UI.BoxBrush(inner, Brushes.Transparent, 14, active ? UI.B("#D8FFFFFF") : Brushes.Transparent);
+                var ring = UI.BoxBrush(inner, Brushes.Transparent, 14, active ? UI.B(p.BorderFocus) : Brushes.Transparent);
                 ring.BorderThickness = new Thickness(active ? 1.5 : 0);
                 ring.Padding = new Thickness(3);
                 ring.Width = ring.Height = 28;

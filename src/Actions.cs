@@ -71,9 +71,15 @@ namespace HD2Call
         {
             if (e.Kind=="keys") return Desktop.ChordName(e.Target);
             if (e.Kind=="system") return Rules.CommandNames[Array.IndexOf(Rules.Commands,e.Target)];
+            if (e.Kind=="script") return (Rules.NormalizeScriptShell(e.ScriptShell)=="cmd"?"CMD":"PowerShell")+" · "+e.Target;
+            if (e.Kind=="combo") return "组合战备 ("+Rules.ParseComboSteps(e.Target).Count+" 步)";
             return e.Target;
         }
         internal static string ValidateTarget(Entry e)
+        {
+            return ValidateTarget(e, null);
+        }
+        internal static string ValidateTarget(Entry e, Library lib)
         {
             switch(e.Kind)
             {
@@ -95,9 +101,24 @@ namespace HD2Call
                     if (!File.Exists(e.Target)) return "找不到文件，请检查路径。";
                     if (e.Kind=="app" && !new[]{".lnk",".exe"}.Contains(Path.GetExtension(e.Target),StringComparer.OrdinalIgnoreCase))
                         return "请选择 .exe 应用程序或 .lnk 快捷方式。";
+                    if (e.Kind=="app" && !String.IsNullOrWhiteSpace(e.WorkingDir) && !Directory.Exists(e.WorkingDir))
+                        return "找不到工作目录，请检查路径。";
                     break;
                 case "keys": if (!Keys.ValidKeys(e.Target)) return "请录入要发送的按键组合。"; break;
                 case "system": if (!Rules.Commands.Contains(e.Target)) return "请选择系统操作。"; break;
+                case "script":
+                    if (String.IsNullOrWhiteSpace(e.Target)) return "请输入要执行的命令或脚本。";
+                    if (String.IsNullOrWhiteSpace(e.ScriptShell) || !Rules.ScriptShells.Contains(e.ScriptShell))
+                        return "请选择 PowerShell 或 CMD。";
+                    if (!String.IsNullOrWhiteSpace(e.WorkingDir) && !Directory.Exists(e.WorkingDir))
+                        return "找不到工作目录，请检查路径。";
+                    break;
+                case "combo":
+                    if (lib != null && lib.Entries != null)
+                        return Rules.ValidateCombo(lib.Entries, e.Id, e.Target);
+                    if (Rules.ParseComboSteps(e.Target).Count == 0)
+                        return "请至少添加一个组合步骤。";
+                    break;
                 default: return "不支持这个操作类型。";
             }
             return null;
@@ -373,15 +394,100 @@ namespace HD2Call
             if (Desktop.GetForegroundWindow() != target) SwitchToThisWindow(target, true);
             return Desktop.GetForegroundWindow() == target;
         }
+        internal static bool ShouldToggleMinimize(bool toggleEnabled, IntPtr existing, IntPtr popup, IntPtr foreground, bool isIconic)
+        {
+            if (!toggleEnabled || existing == IntPtr.Zero || foreground == IntPtr.Zero || isIconic) return false;
+            return existing == foreground || (popup != IntPtr.Zero && popup == foreground);
+        }
+        private static List<Entry> FlattenCombo(Entry combo, Library lib, HashSet<string> stack, out string error)
+        {
+            error = null;
+            var result = new List<Entry>();
+            if (!stack.Add(combo.Id))
+            {
+                error = "检测到循环引用，已停止执行。";
+                return null;
+            }
+            try
+            {
+                var ids = Rules.ParseComboSteps(combo.Target);
+                if (ids.Count == 0)
+                {
+                    error = "请至少添加一个组合步骤。";
+                    return null;
+                }
+                foreach (string id in ids)
+                {
+                    Entry step = lib.Entries.FirstOrDefault(e => e.Id == id);
+                    if (step == null)
+                    {
+                        error = "引用的战备不存在，可能已被删除。";
+                        return null;
+                    }
+                    if (step.Kind == "combo")
+                    {
+                        var nested = FlattenCombo(step, lib, stack, out error);
+                        if (nested == null) return null;
+                        result.AddRange(nested);
+                    }
+                    else
+                    {
+                        result.Add(step);
+                    }
+                }
+                return result;
+            }
+            finally { stack.Remove(combo.Id); }
+        }
         // True means the action was accepted; queued key sends recheck the foreground on dispatch.
         internal static bool Run(Entry entry, Action<string> error, Func<bool> stillValid = null)
         {
+            return Run(entry, null, error, stillValid, true);
+        }
+        internal static bool Run(Entry entry, Library lib, Action<string> error, Func<bool> stillValid = null, bool bindForeground = false)
+        {
+            return RunInternal(entry, lib, error, stillValid, bindForeground, new HashSet<string>(StringComparer.Ordinal));
+        }
+        private static bool RunInternal(Entry entry, Library lib, Action<string> error, Func<bool> stillValid, bool bindForeground, HashSet<string> visited)
+        {
             try
             {
-                string issue = ValidateTarget(entry);
+                string issue = ValidateTarget(entry, lib);
                 if (issue!=null) { error(entry.Name+" · "+issue); return false; }
                 if (stillValid != null && !stillValid()) return false;
-                if (entry.Kind == "keys") return SendKeys(entry.Target,error,stillValid,true);
+                if (entry.Kind == "combo")
+                {
+                    if (lib == null || lib.Entries == null)
+                    {
+                        error(entry.Name + " · 无法解析组合步骤。");
+                        return false;
+                    }
+                    string comboErr = Rules.ValidateCombo(lib.Entries, entry.Id, entry.Target);
+                    if (comboErr != null) { error(entry.Name + " · " + comboErr); return false; }
+                    string flattenErr;
+                    List<Entry> steps = FlattenCombo(entry, lib, visited, out flattenErr);
+                    if (steps == null || steps.Count == 0)
+                    {
+                        error(entry.Name + " · " + (flattenErr ?? "请至少添加一个组合步骤。"));
+                        return false;
+                    }
+                    bool accepted = RunInternal(steps[0], lib, error, stillValid, bindForeground, new HashSet<string>(StringComparer.Ordinal));
+                    if (steps.Count > 1)
+                    {
+                        int nextIndex = 1;
+                        DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
+                        timer.Tick += delegate {
+                            if (stillValid != null && !stillValid()) { timer.Stop(); return; }
+                            if (nextIndex >= steps.Count) { timer.Stop(); return; }
+                            Entry current = steps[nextIndex++];
+                            if (nextIndex >= steps.Count) timer.Stop();
+                            RunInternal(current, lib, error, stillValid, bindForeground, new HashSet<string>(StringComparer.Ordinal));
+                        };
+                        timer.Start();
+                    }
+                    return accepted;
+                }
+                if (entry.Kind == "keys") return SendKeys(entry.Target,error,stillValid,bindForeground);
                 if (entry.Kind == "system")
                 {
                     if (entry.Target == "lock")
@@ -393,12 +499,45 @@ namespace HD2Call
                     string[] chords = { "173", "175", "174", "179", "176", "177", "91+68", "91+73" };
                     return SendKeys(chords[Array.IndexOf(Rules.Commands,entry.Target)], error, stillValid);
                 }
-                if (entry.Kind == "app" || entry.Kind == "folder")
+                if (entry.Kind == "script")
+                {
+                    string shell = Rules.NormalizeScriptShell(entry.ScriptShell);
+                    var psi = new ProcessStartInfo {
+                        UseShellExecute = false,
+                        CreateNoWindow = entry.Silent,
+                        WindowStyle = entry.Silent ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal
+                    };
+                    if (shell == "cmd")
+                    {
+                        string cmdPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+                        psi.FileName = File.Exists(cmdPath) ? cmdPath : "cmd.exe";
+                        psi.Arguments = "/s /c \"" + entry.Target + "\"";
+                    }
+                    else
+                    {
+                        string psPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+                        psi.FileName = File.Exists(psPath) ? psPath : "powershell.exe";
+                        string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(entry.Target));
+                        psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + encoded;
+                    }
+                    if (!String.IsNullOrWhiteSpace(entry.WorkingDir)) psi.WorkingDirectory = entry.WorkingDir;
+                    using (Process proc = Process.Start(psi)) {}
+                    return true;
+                }
+                if ((entry.Kind == "app" || entry.Kind == "folder") && !entry.NewInstance)
                 {
                     IntPtr match = entry.Kind == "folder" ? FindExistingFolderWindow(entry.Target) : FindExistingWindow(entry.Target);
                     if (stillValid != null && !stillValid()) return false;
                     if (match != IntPtr.Zero)
                     {
+                        bool toggle = lib != null && lib.Settings != null && lib.Settings.ToggleExistingWindow;
+                        IntPtr fg = Desktop.GetForegroundWindow();
+                        IntPtr popup = GetLastActivePopup(match);
+                        if (ShouldToggleMinimize(toggle, match, popup, fg, Desktop.IsIconic(match)))
+                        {
+                            ShowWindow(match, 6);
+                            return true;
+                        }
                         if (BringToFront(match)) return true;
                         error(entry.Name + " 已打开，但未能切换到该窗口。");
                         return false;
@@ -411,7 +550,13 @@ namespace HD2Call
                     start.FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
                     start.Arguments = "\"" + entry.Target + "\"";
                 }
-                else if (entry.Kind=="app") start.WorkingDirectory=Path.GetDirectoryName(entry.Target);
+                else if (entry.Kind=="app")
+                {
+                    if (!String.IsNullOrWhiteSpace(entry.Arguments)) start.Arguments = entry.Arguments;
+                    start.WorkingDirectory = !String.IsNullOrWhiteSpace(entry.WorkingDir)
+                        ? entry.WorkingDir
+                        : Path.GetDirectoryName(entry.Target);
+                }
                 using (Process proc = Process.Start(start)) {}
                 return true;
             }

@@ -10,8 +10,8 @@ using Forms=System.Windows.Forms;
 [assembly: AssemblyProduct("HD2Call")]
 [assembly: AssemblyDescription("WASD 方向指令启动器")]
 [assembly: AssemblyCompany("HD2Call")]
-[assembly: AssemblyVersion("1.3.4.0")]
-[assembly: AssemblyFileVersion("1.3.4.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace HD2Call
 {
@@ -22,6 +22,7 @@ namespace HD2Call
         private MainWindow main;
         private Overlay overlay;
         private Forms.NotifyIcon tray;
+        private Forms.ContextMenuStrip trayMenu;
         private Forms.ToolStripMenuItem pause;
         private bool paused;
         private PracticeSheet practice;
@@ -82,6 +83,7 @@ namespace HD2Call
                 notice.ShowDialog();
             }
             data.Settings.AutoStart=HD2Call.Startup.Enabled();
+            UI.ApplyGlassPreset(data.Settings.GlassPreset,this);
             main=new MainWindow(data);
             MainWindow=main;
             overlay=new Overlay();
@@ -91,6 +93,7 @@ namespace HD2Call
             };
             main.TogglePause=Toggle;
             main.StoreChanges=Persist;
+            main.BlockedProcessProvider=delegate { return input!=null ? input.BlockedProcessName : ""; };
             SetupTray();
             input=new KeyboardService(data,Display,paused);
             input.StateChanged=OnListeningStateChanged;
@@ -107,6 +110,7 @@ namespace HD2Call
             {
                 case ListeningState.PausedManual: tray.Text="HD2Call · 已暂停"; break;
                 case ListeningState.PausedFullScreen: tray.Text="HD2Call · 全屏暂避"; break;
+                case ListeningState.PausedProcess: tray.Text="HD2Call · 特定应用暂避"; break;
                 case ListeningState.PausedModal: tray.Text="HD2Call · 编辑中暂停"; break;
                 case ListeningState.Practice: tray.Text="HD2Call · 练习模式"; break;
                 case ListeningState.WaitingDouble: tray.Text="HD2Call · 等待第二次双击"; break;
@@ -120,12 +124,12 @@ namespace HD2Call
             if(main!=null) main.SetListeningState(state);
             if(practice!=null) practice.SetDiagnostic(state,gapMs);
         }
-        private sealed class DarkColorTable : Forms.ProfessionalColorTable
+        private sealed class ThemedColorTable : Forms.ProfessionalColorTable
         {
-            private static readonly System.Drawing.Color Bg=System.Drawing.Color.FromArgb(21,23,28);
-            private static readonly System.Drawing.Color Hover=System.Drawing.Color.FromArgb(38,41,49);
-            private static readonly System.Drawing.Color Edge=System.Drawing.Color.FromArgb(48,51,60);
-            private static readonly System.Drawing.Color Sep=System.Drawing.Color.FromArgb(36,39,46);
+            private static System.Drawing.Color Bg { get { return UI.IsLightGlass ? System.Drawing.Color.FromArgb(246,248,251) : System.Drawing.Color.FromArgb(21,23,28); } }
+            private static System.Drawing.Color Hover { get { return UI.IsLightGlass ? System.Drawing.Color.FromArgb(228,233,241) : System.Drawing.Color.FromArgb(38,41,49); } }
+            private static System.Drawing.Color Edge { get { return UI.IsLightGlass ? System.Drawing.Color.FromArgb(208,213,222) : System.Drawing.Color.FromArgb(48,51,60); } }
+            private static System.Drawing.Color Sep { get { return UI.IsLightGlass ? System.Drawing.Color.FromArgb(220,224,232) : System.Drawing.Color.FromArgb(36,39,46); } }
             public override System.Drawing.Color ToolStripDropDownBackground { get { return Bg; } }
             public override System.Drawing.Color MenuBorder { get { return Edge; } }
             public override System.Drawing.Color MenuItemBorder { get { return Hover; } }
@@ -140,32 +144,39 @@ namespace HD2Call
             public override System.Drawing.Color SeparatorDark { get { return Sep; } }
             public override System.Drawing.Color SeparatorLight { get { return Bg; } }
         }
-        private sealed class DarkMenuRenderer : Forms.ToolStripProfessionalRenderer
+        private sealed class ThemedMenuRenderer : Forms.ToolStripProfessionalRenderer
         {
-            internal DarkMenuRenderer() : base(new DarkColorTable()) { RoundedEdges=false; }
+            internal ThemedMenuRenderer() : base(new ThemedColorTable()) { RoundedEdges=false; }
             protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
             {
                 e.TextColor=e.Item.Enabled
-                    ?System.Drawing.Color.FromArgb(242,244,248)
-                    :System.Drawing.Color.FromArgb(107,115,128);
+                    ?(UI.IsLightGlass?System.Drawing.Color.FromArgb(20,23,29):System.Drawing.Color.FromArgb(242,244,248))
+                    :(UI.IsLightGlass?System.Drawing.Color.FromArgb(142,150,164):System.Drawing.Color.FromArgb(107,115,128));
                 base.OnRenderItemText(e);
             }
             protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
             {
                 int y=e.Item.Height/2;
-                using(var pen=new System.Drawing.Pen(System.Drawing.Color.FromArgb(36,39,46)))
+                var col=UI.IsLightGlass?System.Drawing.Color.FromArgb(220,224,232):System.Drawing.Color.FromArgb(36,39,46);
+                using(var pen=new System.Drawing.Pen(col))
                     e.Graphics.DrawLine(pen,12,y,e.Item.Width-12,y);
             }
         }
+        private void RefreshTrayTheme()
+        {
+            if(trayMenu==null) return;
+            trayMenu.BackColor=UI.IsLightGlass?System.Drawing.Color.FromArgb(246,248,251):System.Drawing.Color.FromArgb(21,23,28);
+            trayMenu.ForeColor=UI.IsLightGlass?System.Drawing.Color.FromArgb(20,23,29):System.Drawing.Color.FromArgb(242,244,248);
+        }
         private void SetupTray()
         {
-            var menu=new Forms.ContextMenuStrip {
-                Renderer=new DarkMenuRenderer(),
-                BackColor=System.Drawing.Color.FromArgb(21,23,28),
-                ForeColor=System.Drawing.Color.FromArgb(242,244,248),
+            trayMenu=new Forms.ContextMenuStrip {
+                Renderer=new ThemedMenuRenderer(),
                 ShowImageMargin=false,
                 Padding=new Forms.Padding(4)
             };
+            RefreshTrayTheme();
+            trayMenu.Opening+=delegate { RefreshTrayTheme(); };
             var openItem=new Forms.ToolStripMenuItem("打开 HD2Call",null,delegate { Reveal(); });
             pause=new Forms.ToolStripMenuItem("暂停呼叫",null,delegate { Toggle(); });
             var practiceItem=new Forms.ToolStripMenuItem("呼叫练习",null,delegate { Reveal(); main.OpenPractice(); });
@@ -173,14 +184,14 @@ namespace HD2Call
             var quitItem=new Forms.ToolStripMenuItem("退出",null,delegate { Quit(); });
             foreach(var item in new[] { openItem, pause, practiceItem, settingsItem, quitItem })
                 item.Padding=new Forms.Padding(8,5,12,5);
-            menu.Items.Add(openItem);
-            menu.Items.Add(pause);
-            menu.Items.Add(practiceItem);
-            menu.Items.Add(settingsItem);
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add(quitItem);
+            trayMenu.Items.Add(openItem);
+            trayMenu.Items.Add(pause);
+            trayMenu.Items.Add(practiceItem);
+            trayMenu.Items.Add(settingsItem);
+            trayMenu.Items.Add(new Forms.ToolStripSeparator());
+            trayMenu.Items.Add(quitItem);
             tray=new Forms.NotifyIcon { Text="HD2Call",Icon=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
-                ContextMenuStrip=menu,Visible=true };
+                ContextMenuStrip=trayMenu,Visible=true };
             tray.MouseClick+=delegate(object sender,Forms.MouseEventArgs e) {if(e.Button==Forms.MouseButtons.Left) Reveal();};
         }
         private void Reveal()
@@ -211,12 +222,16 @@ namespace HD2Call
             try {Store.Save(dataPath,next);}
             catch {if(changed) HD2Call.Startup.Set(before);throw;}
             data=next;
+            if(!String.Equals(UI.CurrentGlassPreset,Rules.NormalizeGlassPreset(data.Settings.GlassPreset),StringComparison.Ordinal))
+                UI.ApplyGlassPreset(data.Settings.GlassPreset,this);
+            RefreshTrayTheme();
             Configure(main.InDialog && practice==null);
         }
         private bool CanExecuteNow()
         {
             return !exiting && practice==null && !paused && !main.InDialog &&
-                (!data.Settings.PauseInFullScreen || !Desktop.FullScreen());
+                (!data.Settings.PauseInFullScreen || !Desktop.FullScreen()) &&
+                (input==null || String.IsNullOrEmpty(input.BlockedProcessName));
         }
         private void Display(bool active,string code,bool wrong,Entry match)
         {
@@ -234,9 +249,9 @@ namespace HD2Call
             if(canExecute)
             {
                 int version = configVersion;
-                bool accepted = Actions.Run(match,delegate(string error) {
+                bool accepted = Actions.Run(match,data,delegate(string error) {
                     if(!exiting) tray.ShowBalloonTip(4000,"HD2Call",error,Forms.ToolTipIcon.Warning);
-                },delegate { return version==configVersion && CanExecuteNow(); });
+                },delegate { return version==configVersion && CanExecuteNow(); },true);
                 if (version!=configVersion || exiting) return;
                 if (accepted) overlay.Confirm(data,match,false);
                 else overlay.Dismiss(data.Settings.Animation);

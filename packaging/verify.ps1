@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
-$version = '1.3.4'
+$version = '1.4.0'
 $package = (Get-Item -LiteralPath "dist\HD2Call-$version.msi").FullName
 [xml]$manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath 'src\App.manifest'
 [xml]$wix = Get-Content -Raw -Encoding UTF8 -LiteralPath 'packaging\HD2Call.wxs'
@@ -30,6 +30,7 @@ if ([guid]$properties.UpgradeCode -ne [guid]'2583E3D4-BA3A-41F3-851E-6911B3C7F80
     throw "Unexpected MSI UpgradeCode $($properties.UpgradeCode)"
 }
 if ([guid]$properties.ProductCode -eq [guid]'6B86DB20-A3A9-4576-AFBF-62D60143F2F1' -or
+    [guid]$properties.ProductCode -eq [guid]'28AE18EE-3AE8-4EAF-B0C1-A00114C8BD13' -or
     [guid]$properties.ProductCode -ne [guid]$wix.DocumentElement.Product.Id) {
     throw "Unexpected MSI ProductCode $($properties.ProductCode)"
 }

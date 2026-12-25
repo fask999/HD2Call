@@ -15,29 +15,41 @@ namespace HD2Call
 {
     internal sealed class MainWindow : Window
     {
+        private const string EntryDragFormat = "HD2Call.EntryId";
+        private const string GroupDragFormat = "HD2Call.GroupId";
+
         internal Action<bool,PracticeSheet> SetDialog;
         internal Action TogglePause;
         internal Action<Library> StoreChanges;
+        internal Func<string> BlockedProcessProvider;
         internal bool CanExit;
         internal Library Data;
 
         private readonly TextBox search=new TextBox();
         private readonly StackPanel groups=UI.V(),entries=UI.V(),all=UI.V();
         private readonly ContentControl headerIcon=new ContentControl { VerticalAlignment=VerticalAlignment.Center };
-        private readonly TextBlock title=UI.T("全部战备",21,UI.Text,true);
-        private readonly TextBlock total=UI.T("",13,UI.Muted,false);
+        private readonly TextBlock title=UI.T("全部战备",21,UI.Palette.InkText,true);
+        private readonly TextBlock total=UI.T("",13,UI.Palette.InkMuted,false);
         private readonly ContentControl headerPrefix=new ContentControl { VerticalAlignment=VerticalAlignment.Center };
         private readonly ScrollViewer listing;
         private readonly Button status=UI.Btn(null,null,"bare"),hotkey=UI.Btn(null,null,"bare");
-        private readonly Button editCategory, maximize;
+        private readonly Button addGroup, editCategory, minBtn, maximize, closeBtn;
+        private readonly TextBlock brandName, catCaptionText;
+        private readonly Border catDivider, bottomDivider, chromeSep;
+        private readonly ContentControl searchHost=new ContentControl { VerticalAlignment=VerticalAlignment.Center };
+        private readonly ContentControl scanBtnHost=new ContentControl { VerticalAlignment=VerticalAlignment.Center };
+        private readonly ContentControl addBtnHost=new ContentControl { VerticalAlignment=VerticalAlignment.Center };
+        private readonly ContentControl practiceHost=new ContentControl();
+        private readonly ContentControl settingsHost=new ContentControl();
+        private readonly ContentControl specularHost=new ContentControl { IsHitTestVisible=false, VerticalAlignment=VerticalAlignment.Top };
         private readonly Grid shell;
         private readonly Border rootBorder, sidebar, workspaceHost;
-        private readonly Border dropOverlay;
+        private readonly Border dropOverlay, dropBox;
         private readonly Border toastPill;
-        private readonly Border toastDot = UI.Dot(UI.Mint, 5.5);
-        private readonly TextBlock toastText = UI.T("", 12, UI.Text, false);
+        private readonly Border toastDot = UI.Dot(UI.Palette.InkMint, 5.5);
+        private readonly TextBlock toastText = UI.T("", 12, UI.Palette.InkText, false);
         private readonly DispatcherTimer toastTimer;
-        private readonly Dictionary<string, Border> brokenPills = new Dictionary<string, Border>(StringComparer.Ordinal);
+        private readonly Dictionary<string, FrameworkElement> brokenPills = new Dictionary<string, FrameworkElement>(StringComparer.Ordinal);
         private readonly HashSet<string> brokenIds = new HashSet<string>(StringComparer.Ordinal);
         private Border statusWrap;
         private bool statusInteractive;
@@ -49,12 +61,16 @@ namespace HD2Call
         private int columns;
         private double captionBudget=420;
         private ListeningState listeningState=ListeningState.Ready;
+        private Point? dragStartPoint;
+        private string dragEntryId;
+        private string dragGroupId;
 
         internal bool InDialog {get;private set;}
 
         internal MainWindow(Library lib)
         {
             Data=lib;
+            GlassPalette p=UI.Palette;
             UI.WindowBase(this,"HD2Call",1080,680,true,ApplyBackdropState);
             MinWidth=Math.Min(890,SystemParameters.WorkArea.Width);
             MinHeight=Math.Min(510,SystemParameters.WorkArea.Height);
@@ -63,35 +79,38 @@ namespace HD2Call
 
             columns=Width>=1000?2:1;
 
-            // Sidebar (212 DIP) — deeper translucent smoked glass
-            var brandName=UI.T("HD2Call",15,UI.Text,true);
+            // Sidebar (212 DIP)
+            brandName=UI.T("HD2Call",15,p.InkText,true);
             var brand=UI.H(new Image {Source=Mark.Logo(true),Width=20,Height=20}, UI.Margin(brandName,9));
             var logo=new Border { Child=UI.Margin(brand,16,0,12,0), Background=Brushes.Transparent };
             UI.Drag(logo,this,true);
 
-            var addGroup=UI.IconBtn("plus","添加分类",delegate {EditGroup(null);},13,UI.Muted);
+            addGroup=UI.IconBtn("plus","添加分类",delegate {EditGroup(null);},13,p.InkMuted);
             addGroup.Width=24; addGroup.Height=24;
-            var catCaption=UI.Row(new double[]{-1,0},UI.T("分类",11,UI.Muted,false),addGroup);
-            var navigation=UI.Scroll(UI.Margin(UI.V(all,UI.Margin(UI.Divider("#10FFFFFF"),8,10,8,10),UI.Margin(catCaption,10,0,4,5),groups),10,0,10));
+            catCaptionText=UI.T("分类",11,p.InkMuted,false);
+            var catCaption=UI.Row(new double[]{-1,0},catCaptionText,addGroup);
+            catDivider=UI.Divider(p.BorderSoft);
+            var navigation=UI.Scroll(UI.Margin(UI.V(all,UI.Margin(catDivider,8,10,8,10),UI.Margin(catCaption,10,0,4,5),groups),10,0,10));
 
-            var practice=Nav("play","呼叫练习",null,false,Practice);
-            var settings=Nav("settings","设置",null,false,Preferences);
+            practiceHost.Content=Nav("play","呼叫练习",null,false,Practice);
+            settingsHost.Content=Nav("settings","设置",null,false,Preferences);
 
             hotkey.Height=34; hotkey.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             hotkey.Click+=delegate {Preferences();};
             hotkey.ToolTip="点击修改呼叫方式与快捷键";
-            var bottom=UI.V(practice,settings,UI.Margin(UI.Divider("#10FFFFFF"),8,8,8,8),UI.Margin(hotkey,0,0,0,12));
+            bottomDivider=UI.Divider(p.BorderSoft);
+            var bottom=UI.V(practiceHost,settingsHost,UI.Margin(bottomDivider,8,8,8,8),UI.Margin(hotkey,0,0,0,12));
 
             sidebar=new Border {
                 Child=UI.Rows(new double[]{52,-1,0},logo,navigation,UI.Margin(bottom,10,0,10,0)),
-                Background=UI.B(UI.GlassSidebar),
-                BorderBrush=UI.B(UI.Line),
+                Background=UI.B(p.GlassSidebar),
+                BorderBrush=UI.B(p.BorderHairline),
                 BorderThickness=new Thickness(0,0,1,0),
                 CornerRadius=new CornerRadius(UI.WindowCornerRadius,0,0,UI.WindowCornerRadius),
                 SnapsToDevicePixels=true
             };
 
-            // Top Window Bar (38 DIP) — whisper-quiet inline status & minimal chrome buttons
+            // Top Window Bar (38 DIP)
             status.Height=24; status.Padding=new Thickness(0);
             status.Click+=delegate {
                 if((listeningState==ListeningState.Ready || listeningState==ListeningState.PausedManual) && TogglePause!=null)
@@ -99,47 +118,45 @@ namespace HD2Call
             };
             status.MouseEnter+=delegate {
                 if(statusInteractive && statusWrap!=null)
-                    statusWrap.Background=UI.B("#12FFFFFF");
+                    statusWrap.Background=UI.B(UI.Palette.SurfaceStatusHover);
             };
             status.MouseLeave+=delegate {
                 if(statusInteractive && statusWrap!=null)
                     statusWrap.Background=Brushes.Transparent;
             };
-            var min=UI.IconBtn("min","最小化",delegate { WindowState=WindowState.Minimized; },11.5,UI.Muted);
-            maximize=UI.IconBtn("max","最大化",SwitchSize,11,UI.Muted);
-            var close=UI.IconBtn("close","关闭到托盘",Close,12.5,UI.Muted);
-            close.Tag="close";
-            min.Width=maximize.Width=close.Width=36;
-            min.Height=maximize.Height=close.Height=26;
-            var sep=new Border {Width=1,Height=12,Background=UI.B(UI.Line)};
-            var bar=UI.Row(new double[]{-1,0},null,UI.H(status,UI.Margin(sep,8,0,6),min,maximize,close));
+            minBtn=UI.IconBtn("min","最小化",delegate { WindowState=WindowState.Minimized; },11.5,p.InkMuted);
+            maximize=UI.IconBtn("max","最大化",SwitchSize,11,p.InkMuted);
+            closeBtn=UI.IconBtn("close","关闭到托盘",Close,12.5,p.InkMuted);
+            closeBtn.Tag="close";
+            minBtn.Width=maximize.Width=closeBtn.Width=36;
+            minBtn.Height=maximize.Height=closeBtn.Height=26;
+            chromeSep=new Border {Width=1,Height=12,Background=UI.B(p.BorderHairline)};
+            var bar=UI.Row(new double[]{-1,0},null,UI.H(status,UI.Margin(chromeSep,8,0,6),minBtn,maximize,closeBtn));
             bar.Background=Brushes.Transparent;
             UI.Drag(bar,this,true);
 
             // Command Header Row
-            editCategory=UI.IconBtn("edit","编辑当前分类",delegate {EditGroup(selected);},13.5,UI.Muted);
+            editCategory=UI.IconBtn("edit","编辑当前分类",delegate {EditGroup(selected);},13.5,p.InkMuted);
             editCategory.Width=26; editCategory.Height=26;
             var captionBlock=UI.Row(new double[]{0,-1,0,0,0},
                 headerIcon, title, UI.Margin(total,9,2,0,0), UI.Margin(headerPrefix,12,2,0,0), UI.Margin(editCategory,6,1,0,0));
             captionBlock.HorizontalAlignment=HorizontalAlignment.Left;
 
-            var searchField=UI.Search(search,"搜索战备","Ctrl F");
-            searchField.MinWidth=160; searchField.MaxWidth=260; searchField.Width=220;
-            searchField.HorizontalAlignment=HorizontalAlignment.Right;
             search.ToolTip="搜索名称、描述、路径或方向指令\n方向搜索支持空格与混合箭头，例如：w d ↓";
-            searchField.ToolTip=search.ToolTip;
-            var scan=UI.ButtonIcon("scan","扫描应用",Choose);
-            var add=UI.ButtonIcon("plus","添加战备",delegate {Edit(null,null);},true);
-            var tools=UI.Row(new double[]{-1,0,0,0},captionBlock,searchField,UI.Margin(scan,8),UI.Margin(add,8));
+            BuildHeaderActionControls();
+            searchHost.MinWidth=160; searchHost.MaxWidth=260; searchHost.Width=220;
+            searchHost.HorizontalAlignment=HorizontalAlignment.Right;
+            searchHost.ToolTip=search.ToolTip;
+            var tools=UI.Row(new double[]{-1,0,0,0},captionBlock,searchHost,UI.Margin(scanBtnHost,8),UI.Margin(addBtnHost,8));
             tools.SizeChanged+=delegate {
                 double avail=tools.ActualWidth;
                 double target=Math.Max(160,Math.Min(260,160+Math.Max(0,avail-620)*0.5));
-                searchField.Width=target;
+                searchHost.Width=target;
                 captionBudget=avail - target - 230;
                 UpdateHeaderPrefixVisibility(captionBudget);
             };
 
-            // Scrollable Card Canvas — clean airy bottom, zero legend clutter
+            // Scrollable Card Canvas
             entries.Margin=new Thickness(0,0,10,18);
             listing=UI.Scroll(entries);
             listing.SizeChanged+=OnListingSizeChanged;
@@ -150,7 +167,7 @@ namespace HD2Call
             toastTimer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(2100) };
             toastTimer.Tick+=delegate { toastTimer.Stop(); HideToast(); };
             toastPill=UI.BoxBrush(UI.Margin(UI.H(toastDot,UI.Margin(toastText,7,0,0,0)),12,5.5,14,5.5),
-                UI.B("#EC16181D"),14,UI.B("#28FFFFFF"));
+                UI.B(p.SurfaceToast),14,UI.B(p.BorderOverlay));
             toastPill.HorizontalAlignment=HorizontalAlignment.Center;
             toastPill.VerticalAlignment=VerticalAlignment.Bottom;
             toastPill.Margin=new Thickness(0,0,0,22);
@@ -158,25 +175,22 @@ namespace HD2Call
             toastPill.Opacity=0;
             toastPill.Visibility=Visibility.Collapsed;
 
-            var dropBox=UI.BoxBrush(
-                UI.Center(UI.V(
-                    UI.Center(UI.Glyph("plus",24,UI.Text,1.6)),
-                    UI.Margin(UI.Center(UI.T("松开以添加为战备",14.5,UI.Text,true)),0,10),
-                    UI.Margin(UI.Center(UI.T("支持 .exe、.lnk、文件或文件夹",12,UI.Sub)),0,4))),
-                UI.B("#CC0E1014"),10,UI.B("#48FFFFFF"));
+            dropBox=UI.BoxBrush(null,UI.B(p.SurfaceDrop),10,UI.B(p.BorderDrop));
             dropBox.BorderThickness=new Thickness(1);
             dropBox.Margin=new Thickness(18,44,18,18);
+            RebuildDropBoxContent();
             dropOverlay=new Border { Child=dropBox, Opacity=0, Visibility=Visibility.Collapsed, IsHitTestVisible=false };
 
+            specularHost.Content=UI.SpecularTopLine(16,p);
             var workspaceLayer=new Grid();
-            workspaceLayer.Children.Add(UI.SpecularTopLine(16));
+            workspaceLayer.Children.Add(specularHost);
             workspaceLayer.Children.Add(workspace);
             workspaceLayer.Children.Add(toastPill);
             workspaceLayer.Children.Add(dropOverlay);
 
             workspaceHost=new Border {
                 Child=workspaceLayer,
-                Background=UI.Grad(UI.GlassBaseTop,UI.GlassBaseBottom),
+                Background=UI.Grad(p.GlassBaseTop,p.GlassBaseBottom),
                 CornerRadius=new CornerRadius(0,UI.WindowCornerRadius,UI.WindowCornerRadius,0),
                 SnapsToDevicePixels=true
             };
@@ -185,7 +199,7 @@ namespace HD2Call
             rootBorder=new Border {
                 Child=shell,
                 Background=Brushes.Transparent,
-                BorderBrush=UI.B("#1CFFFFFF"),
+                BorderBrush=UI.B(p.BorderWindow),
                 BorderThickness=new Thickness(1),
                 CornerRadius=new CornerRadius(UI.WindowCornerRadius),
                 SnapsToDevicePixels=true
@@ -196,9 +210,9 @@ namespace HD2Call
             DragEnter+=OnWindowDragOver;
             DragOver+=OnWindowDragOver;
             DragLeave+=delegate(object sender,DragEventArgs e) {
-                if(!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-                Point p=e.GetPosition(this);
-                if(p.X<=1 || p.Y<=1 || p.X>=ActualWidth-1 || p.Y>=ActualHeight-1)
+                if(!e.Data.GetDataPresent(DataFormats.FileDrop) || IsInternalDrag(e.Data)) return;
+                Point pt=e.GetPosition(this);
+                if(pt.X<=1 || pt.Y<=1 || pt.X>=ActualWidth-1 || pt.Y>=ActualHeight-1)
                     SetDropOverlayVisible(false);
             };
             Drop+=OnWindowDrop;
@@ -218,7 +232,7 @@ namespace HD2Call
                 rootBorder.BorderThickness=new Thickness(max?0:1);
                 sidebar.CornerRadius=new CornerRadius(max?0:UI.WindowCornerRadius,0,0,max?0:UI.WindowCornerRadius);
                 workspaceHost.CornerRadius=new CornerRadius(0,max?0:UI.WindowCornerRadius,max?0:UI.WindowCornerRadius,0);
-                maximize.Content=UI.Glyph(max?"restore":"max",11,UI.Muted,1.55);
+                maximize.Content=UI.Glyph(max?"restore":"max",11,UI.Palette.InkMuted,1.55);
                 maximize.ToolTip=max?"还原":"最大化";
             };
             ContentRendered+=delegate { rendered=true; UI.SlideIn(content,0,6,160,0.78); };
@@ -226,18 +240,71 @@ namespace HD2Call
             RenderPage();
         }
 
+        private void BuildHeaderActionControls()
+        {
+            var oldParent = search.Parent as Panel;
+            if (oldParent != null) oldParent.Children.Remove(search);
+            searchHost.Content = UI.Search(search, "搜索战备", "Ctrl F");
+            scanBtnHost.Content = UI.ButtonIcon("scan", "扫描应用", Choose);
+            addBtnHost.Content = UI.ButtonIcon("plus", "添加战备", delegate { Edit(null, null); }, true);
+        }
+
+        private void RebuildDropBoxContent()
+        {
+            GlassPalette p = UI.Palette;
+            dropBox.Background = UI.B(p.SurfaceDrop);
+            dropBox.BorderBrush = UI.B(p.BorderDrop);
+            dropBox.Child = UI.Center(UI.V(
+                UI.Center(UI.Glyph("plus", 24, p.InkText, 1.6)),
+                UI.Margin(UI.Center(UI.T("松开以添加为战备", 14.5, p.InkText, true)), 0, 10),
+                UI.Margin(UI.Center(UI.T("支持 .exe、.lnk、文件或文件夹", 12, p.InkSub)), 0, 4)));
+        }
+
+        internal void ApplyGlassPreset()
+        {
+            GlassPalette p = UI.Palette;
+            Foreground = UI.B(p.InkText);
+            hasBackdrop = UI.ApplyBackdrop(this, BackdropRole.Main);
+            ApplyBackdropState(hasBackdrop);
+            rootBorder.BorderBrush = UI.B(p.BorderWindow);
+            sidebar.BorderBrush = UI.B(p.BorderHairline);
+            brandName.Foreground = UI.B(p.InkText);
+            catCaptionText.Foreground = UI.B(p.InkMuted);
+            catDivider.Background = UI.B(p.BorderSoft);
+            bottomDivider.Background = UI.B(p.BorderSoft);
+            chromeSep.Background = UI.B(p.BorderHairline);
+            title.Foreground = UI.B(p.InkText);
+            total.Foreground = UI.B(p.InkMuted);
+            toastPill.Background = UI.B(p.SurfaceToast);
+            toastPill.BorderBrush = UI.B(p.BorderOverlay);
+            toastText.Foreground = UI.B(p.InkText);
+            UI.SetGlyphColor((FrameworkElement)addGroup.Content, p.InkMuted);
+            UI.SetGlyphColor((FrameworkElement)editCategory.Content, p.InkMuted);
+            UI.SetGlyphColor((FrameworkElement)minBtn.Content, p.InkMuted);
+            UI.SetGlyphColor((FrameworkElement)maximize.Content, p.InkMuted);
+            UI.SetGlyphColor((FrameworkElement)closeBtn.Content, p.InkMuted);
+            practiceHost.Content = Nav("play", "呼叫练习", null, false, Practice);
+            settingsHost.Content = Nav("settings", "设置", null, false, Preferences);
+            specularHost.Content = UI.SpecularTopLine(16, p);
+            BuildHeaderActionControls();
+            RebuildDropBoxContent();
+            SetListeningState(listeningState);
+            RenderPage();
+        }
+
         private void ApplyBackdropState(bool active)
         {
             hasBackdrop = active;
+            GlassPalette p = UI.Palette;
             if (active)
             {
-                sidebar.Background = UI.B(UI.GlassSidebar);
-                workspaceHost.Background = UI.Grad(UI.GlassBaseTop, UI.GlassBaseBottom);
+                sidebar.Background = UI.B(p.GlassSidebar);
+                workspaceHost.Background = UI.Grad(p.GlassBaseTop, p.GlassBaseBottom);
             }
             else
             {
-                sidebar.Background = UI.B(UI.Sidebar);
-                workspaceHost.Background = UI.Grad("#F514161B", "#F50D0F13");
+                sidebar.Background = UI.B(p.SurfaceSidebar);
+                workspaceHost.Background = UI.Grad(p.FallbackBaseTop, p.FallbackBaseBottom);
             }
         }
 
@@ -330,6 +397,11 @@ namespace HD2Call
             catch(Exception) { /* Never block closing/hiding on bounds persistence. */ }
         }
 
+        private static bool IsInternalDrag(IDataObject data)
+        {
+            return data != null && (data.GetDataPresent(EntryDragFormat) || data.GetDataPresent(GroupDragFormat));
+        }
+
         private void SetDropOverlayVisible(bool show)
         {
             if(dropVisible==show) return;
@@ -349,6 +421,13 @@ namespace HD2Call
 
         private void OnWindowDragOver(object sender,DragEventArgs e)
         {
+            if(IsInternalDrag(e.Data))
+            {
+                SetDropOverlayVisible(false);
+                e.Effects=DragDropEffects.None;
+                e.Handled=true;
+                return;
+            }
             if(!InDialog && e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
@@ -368,23 +447,25 @@ namespace HD2Call
         private void OnWindowDrop(object sender,DragEventArgs e)
         {
             SetDropOverlayVisible(false);
-            if(InDialog || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            if(IsInternalDrag(e.Data) || InDialog || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
             if(paths==null || paths.Length==0) return;
-            string p=paths[0];
-            if(!File.Exists(p) && !Directory.Exists(p)) return;
-            string kind=Directory.Exists(p)?"folder"
-                :new[]{".exe",".lnk"}.Contains(Path.GetExtension(p),StringComparer.OrdinalIgnoreCase)?"app"
+            string pt=paths[0];
+            if(!File.Exists(pt) && !Directory.Exists(pt)) return;
+            string kind=Directory.Exists(pt)?"folder"
+                :new[]{".exe",".lnk"}.Contains(Path.GetExtension(pt),StringComparer.OrdinalIgnoreCase)?"app"
                 :"file";
-            string label=kind=="folder"?new DirectoryInfo(p).Name:Path.GetFileNameWithoutExtension(p);
+            string label=kind=="folder"?new DirectoryInfo(pt).Name:Path.GetFileNameWithoutExtension(pt);
             e.Handled=true;
-            Edit(null,new FoundApp { Name=label, Path=p, Kind=kind });
+            Edit(null,new FoundApp { Name=label, Path=pt, Kind=kind });
         }
 
-        internal void ShowToast(string text,string toneHex=UI.Mint)
+        internal void ShowToast(string text,string toneHex=null)
         {
+            GlassPalette p=UI.Palette;
             toastText.Text=text;
-            toastDot.Background=UI.B(toneHex);
+            toastText.Foreground=UI.B(p.InkText);
+            toastDot.Background=UI.B(toneHex ?? p.InkMint);
             toastPill.Visibility=Visibility.Visible;
             toastPill.BeginAnimation(OpacityProperty,new DoubleAnimation(1,TimeSpan.FromMilliseconds(130)));
             toastTimer.Stop();
@@ -400,9 +481,10 @@ namespace HD2Call
 
         private static MenuItem MakeMenuItem(string text,string glyph,Action click,bool enabled=true,bool danger=false)
         {
+            GlassPalette p=UI.Palette;
             var mi=new MenuItem { Header=text, IsEnabled=enabled };
             if(!String.IsNullOrEmpty(glyph))
-                mi.Icon=UI.Glyph(glyph,13,danger?UI.Red:UI.Sub,1.6);
+                mi.Icon=UI.Glyph(glyph,13,danger?p.InkRed:p.InkSub,1.6);
             if(danger) mi.Tag="danger";
             if(click!=null) mi.Click+=delegate { click(); };
             return mi;
@@ -460,43 +542,50 @@ namespace HD2Call
 
         internal void SetListeningState(ListeningState state)
         {
+            GlassPalette p=UI.Palette;
             listeningState=state;
             string dotHex,text,textHex,tip;
             bool interactive=false;
             switch(state)
             {
                 case ListeningState.WaitingDouble:
-                    dotHex=UI.GoldLight; textHex=UI.Sub; text="等待双击";
+                    dotHex=p.InkAccentDot; textHex=p.InkSub; text="等待双击";
                     tip="等待第二次触发按键确认呼叫";
                     break;
                 case ListeningState.PausedFullScreen:
-                    dotHex=UI.Amber; textHex=UI.Amber; text="全屏暂停";
+                    dotHex=p.InkAmber; textHex=p.InkAmber; text="全屏暂停";
                     tip="检测到全屏应用，已自动暂停全局呼叫";
                     break;
+                case ListeningState.PausedProcess:
+                    dotHex=p.InkAmber; textHex=p.InkAmber; text="特定应用中已暂停";
+                    string blocked = BlockedProcessProvider != null ? BlockedProcessProvider() : "";
+                    tip = !String.IsNullOrEmpty(blocked)
+                        ? "当前前台程序为 " + blocked + "，已自动暂停全局呼叫"
+                        : "检测到暂停列表中的应用，已自动暂停全局呼叫";
+                    break;
                 case ListeningState.PausedModal:
-                    dotHex=UI.Muted; textHex=UI.Muted; text="编辑暂停";
+                    dotHex=p.InkMuted; textHex=p.InkMuted; text="编辑暂停";
                     tip="编辑窗口打开期间暂不响应全局呼叫";
                     break;
                 case ListeningState.Practice:
-                    dotHex=UI.GoldLight; textHex=UI.Sub; text="练习中";
+                    dotHex=p.InkAccentDot; textHex=p.InkSub; text="练习中";
                     tip="当前按键仅用于呼叫练习";
                     break;
                 case ListeningState.PausedManual:
-                    dotHex=UI.Amber; textHex=UI.Amber; text="已暂停";
+                    dotHex=p.InkAmber; textHex=p.InkAmber; text="已暂停";
                     tip="点击恢复全局呼叫";
                     interactive=true;
                     break;
                 default:
-                    dotHex=UI.Mint; textHex=UI.Sub; text="就绪";
+                    dotHex=p.InkMint; textHex=p.InkSub; text="就绪";
                     tip="点击暂停全局呼叫";
                     interactive=true;
                     break;
             }
-            // Whisper-quiet inline indicator — zero border, zero pill badge, zero glow halo
             statusInteractive=interactive;
             statusWrap=new Border {
                 Child=UI.Margin(UI.H(UI.Dot(dotHex,5.5), UI.Margin(UI.T(text,11.5,textHex,false),6)),8,3,8,3),
-                Background=(interactive && status.IsMouseOver)?UI.B("#12FFFFFF"):Brushes.Transparent,
+                Background=(interactive && status.IsMouseOver)?UI.B(p.SurfaceStatusHover):Brushes.Transparent,
                 CornerRadius=new CornerRadius(6),
                 VerticalAlignment=VerticalAlignment.Center
             };
@@ -521,31 +610,32 @@ namespace HD2Call
 
         private Button Nav(string symbol,string label,int? count,bool active,Action click,string dotColor=null,string prefix=null)
         {
-            string ink=active?UI.Text:"#B2BAC7";
+            GlassPalette p=UI.Palette;
+            string ink=active?p.InkText:p.InkNav;
             var text=UI.T(label,13,ink,active);
 
             FrameworkElement lead;
             if (dotColor != null)
                 lead = UI.Center(UI.Dot(dotColor, 6));
             else
-                lead = UI.Glyph(symbol, 14, active ? UI.Text : UI.Muted, 1.55);
+                lead = UI.Glyph(symbol, 14, active ? p.InkText : p.InkMuted, 1.55);
 
             bool wrappedPrefix=prefix!=null && prefix.Length>3;
             FrameworkElement inlineExtra=null;
             FrameworkElement belowExtra=null;
             if(count.HasValue)
             {
-                inlineExtra=UI.T(count.Value.ToString(),11.5,active?UI.Sub:UI.Muted,false);
+                inlineExtra=UI.T(count.Value.ToString(),11.5,active?p.InkSub:p.InkMuted,false);
                 inlineExtra.VerticalAlignment=VerticalAlignment.Center;
             }
             if(prefix!=null)
             {
                 if(prefix=="")
-                    inlineExtra=UI.T("待设",10.5,UI.Red);
+                    inlineExtra=UI.T("待设",10.5,p.InkRed);
                 else if(prefix.Length<=3)
-                    inlineExtra=UI.PrefixGlyphs(prefix,10.5,active?UI.Sub:UI.Dim);
+                    inlineExtra=UI.PrefixGlyphs(prefix,10.5,active?p.InkSub:p.InkDim);
                 else
-                    belowExtra=UI.Margin(UI.PrefixGlyphs(prefix,10.5,active?UI.Sub:UI.Dim),0,3,0,0);
+                    belowExtra=UI.Margin(UI.PrefixGlyphs(prefix,10.5,active?p.InkSub:p.InkDim),0,3,0,0);
             }
 
             FrameworkElement labelBlock=belowExtra==null?(FrameworkElement)UI.Margin(text,0,0,6):UI.V(text,belowExtra);
@@ -556,17 +646,20 @@ namespace HD2Call
 
             var bgHost=new Border {
                 Child=UI.Margin(grid,9,wrappedPrefix?7:0,10,wrappedPrefix?7:0),
-                Background=active?UI.B("#14FFFFFF"):Brushes.Transparent,
+                Background=active?UI.B(p.SurfaceNavActive):Brushes.Transparent,
+                BorderBrush=Brushes.Transparent,
+                BorderThickness=new Thickness(1),
                 CornerRadius=new CornerRadius(7),
                 SnapsToDevicePixels=true
             };
             var btn=UI.Btn(bgHost,click,"bare");
+            btn.Tag=bgHost;
             btn.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             btn.Padding=new Thickness(0);
             btn.Height=wrappedPrefix?Double.NaN:33;
             if(wrappedPrefix) btn.MinHeight=52;
             btn.Margin=new Thickness(0,1,0,1);
-            btn.MouseEnter+=delegate { if(!active) UI.BgTo(bgHost,"#0DFFFFFF",95); };
+            btn.MouseEnter+=delegate { if(!active) UI.BgTo(bgHost,UI.Palette.SurfaceNavHover,95); };
             btn.MouseLeave+=delegate { if(!active) UI.BgTo(bgHost,"#00FFFFFF",120); };
             AutomationProperties.SetName(btn,label);
             return btn;
@@ -579,8 +672,122 @@ namespace HD2Call
             RenderPage();
         }
 
+        private static bool IsInsideButton(DependencyObject source)
+        {
+            while(source!=null)
+            {
+                if(source is Button) return true;
+                source=VisualTreeHelper.GetParent(source);
+            }
+            return false;
+        }
+
+        private void AttachGroupDragDrop(Button btn, Border bgHost, Category group)
+        {
+            var topLine=new Border { Height=2, CornerRadius=new CornerRadius(1), Background=UI.B(UI.Palette.BorderFocus), VerticalAlignment=VerticalAlignment.Top, Margin=new Thickness(6,0,6,0), Opacity=0, IsHitTestVisible=false };
+            var botLine=new Border { Height=2, CornerRadius=new CornerRadius(1), Background=UI.B(UI.Palette.BorderFocus), VerticalAlignment=VerticalAlignment.Bottom, Margin=new Thickness(6,0,6,0), Opacity=0, IsHitTestVisible=false };
+            var inner=bgHost.Child;
+            bgHost.Child=null;
+            var hostGrid=new Grid();
+            hostGrid.Children.Add(inner);
+            hostGrid.Children.Add(topLine);
+            hostGrid.Children.Add(botLine);
+            bgHost.Child=hostGrid;
+
+            btn.AllowDrop=true;
+            btn.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
+                dragStartPoint=e.GetPosition(this);
+                dragGroupId=group.Id;
+                dragEntryId=null;
+            };
+            btn.PreviewMouseMove+=delegate(object sender,MouseEventArgs e) {
+                if(e.LeftButton!=MouseButtonState.Pressed || dragGroupId!=group.Id || !dragStartPoint.HasValue) return;
+                Vector diff=e.GetPosition(this)-dragStartPoint.Value;
+                if(Math.Abs(diff.X)>=SystemParameters.MinimumHorizontalDragDistance || Math.Abs(diff.Y)>=SystemParameters.MinimumVerticalDragDistance)
+                {
+                    dragStartPoint=null;
+                    string movingId=dragGroupId;
+                    dragGroupId=null;
+                    DragDrop.DoDragDrop(btn,new DataObject(GroupDragFormat,movingId),DragDropEffects.Move);
+                }
+            };
+            Action clearCue=delegate {
+                topLine.Opacity=0;
+                botLine.Opacity=0;
+                bgHost.BorderBrush=Brushes.Transparent;
+            };
+            btn.DragOver+=delegate(object sender,DragEventArgs e) {
+                GlassPalette p=UI.Palette;
+                if(e.Data.GetDataPresent(EntryDragFormat))
+                {
+                    string entryId=e.Data.GetData(EntryDragFormat) as string;
+                    Entry moving=Data.Entries.FirstOrDefault(x=>x.Id==entryId);
+                    if(moving!=null && moving.Group!=group.Id)
+                    {
+                        topLine.Opacity=0; botLine.Opacity=0;
+                        bgHost.BorderBrush=UI.B(p.BorderFocus);
+                        e.Effects=DragDropEffects.Move;
+                        e.Handled=true;
+                        return;
+                    }
+                    clearCue();
+                    e.Effects=DragDropEffects.None;
+                    e.Handled=true;
+                    return;
+                }
+                if(e.Data.GetDataPresent(GroupDragFormat))
+                {
+                    string movingGroupId=e.Data.GetData(GroupDragFormat) as string;
+                    if(!String.IsNullOrEmpty(movingGroupId) && movingGroupId!=group.Id)
+                    {
+                        bool after=e.GetPosition(btn).Y>=btn.ActualHeight*0.5;
+                        topLine.Background=UI.B(p.BorderFocus);
+                        botLine.Background=UI.B(p.BorderFocus);
+                        topLine.Opacity=after?0:1;
+                        botLine.Opacity=after?1:0;
+                        bgHost.BorderBrush=Brushes.Transparent;
+                        e.Effects=DragDropEffects.Move;
+                        e.Handled=true;
+                        return;
+                    }
+                    clearCue();
+                    e.Effects=DragDropEffects.None;
+                    e.Handled=true;
+                }
+            };
+            btn.DragLeave+=delegate { clearCue(); };
+            btn.Drop+=delegate(object sender,DragEventArgs e) {
+                clearCue();
+                if(e.Data.GetDataPresent(EntryDragFormat))
+                {
+                    string entryId=e.Data.GetData(EntryDragFormat) as string;
+                    Entry moving=Data.Entries.FirstOrDefault(x=>x.Id==entryId);
+                    if(moving!=null && moving.Group!=group.Id)
+                    {
+                        Category src=Data.Groups.FirstOrDefault(g=>g.Id==moving.Group);
+                        if(src!=null) MoveEntryToGroup(moving,src,group);
+                    }
+                    e.Handled=true;
+                    return;
+                }
+                if(e.Data.GetDataPresent(GroupDragFormat))
+                {
+                    string movingGroupId=e.Data.GetData(GroupDragFormat) as string;
+                    if(!String.IsNullOrEmpty(movingGroupId) && movingGroupId!=group.Id)
+                    {
+                        bool after=e.GetPosition(btn).Y>=btn.ActualHeight*0.5;
+                        var copy=Data.Copy();
+                        if(copy.ReorderGroup(movingGroupId,group.Id,after) && Save(copy,selected))
+                            ShowToast("已调整分类顺序");
+                    }
+                    e.Handled=true;
+                }
+            };
+        }
+
         private void RenderPage()
         {
+            GlassPalette p=UI.Palette;
             Category group=Data.Groups.FirstOrDefault(g=>g.Id==selected);
             if(group==null) selected=null;
             title.Text=group==null?"全部战备":group.Name;
@@ -589,8 +796,8 @@ namespace HD2Call
             {
                 headerIcon.Content=UI.Margin(UI.Dot(group.Color,7),0,2,10,0);
                 headerPrefix.Content=Data.HasUsablePrefix(group)
-                    ? (FrameworkElement)UI.PrefixGlyphs(group.Prefix,12,UI.Muted)
-                    : UI.T("未设前缀",11.5,UI.Red);
+                    ? (FrameworkElement)UI.PrefixGlyphs(group.Prefix,12,p.InkMuted)
+                    : UI.T("未设前缀",11.5,p.InkRed);
                 if(rendered) UI.SlideIn(title,4,0,130,0.75);
             }
             else
@@ -621,8 +828,10 @@ namespace HD2Call
                 int gCount;
                 groupCounts.TryGetValue(g.Id,out gCount);
                 var b=Nav("folder",g.Name,null,selected==g.Id,delegate {SelectGroup(g.Id);},g.Color,Data.HasUsablePrefix(g)?g.Prefix:"");
+                var bgHost=(Border)b.Tag;
+                AttachGroupDragDrop(b,bgHost,g);
                 string prefixLabel=Data.HasUsablePrefix(g)?Keys.Arrows(g.Prefix):"未设前缀";
-                b.ToolTip=g.Name+"  "+prefixLabel+"  ·  "+gCount+" 项\n右键打开菜单";
+                b.ToolTip=g.Name+"  "+prefixLabel+"  ·  "+gCount+" 项\n可拖拽排序或接收战备 · 右键打开菜单";
                 var cm=new ContextMenu();
                 cm.Items.Add(MakeMenuItem("编辑分类","edit",delegate { EditGroup(g.Id); }));
                 cm.Items.Add(MakeMenuItem("在此分类添加战备","plus",delegate { Edit(null,null,g.Id); }));
@@ -640,22 +849,22 @@ namespace HD2Call
             }
 
             // Sleek single-row translucent hotkey bar
-            var chev=UI.Glyph("chevron",11.5,UI.Dim,1.6);
+            var chev=UI.Glyph("chevron",11.5,p.InkDim,1.6);
             var barInner=UI.Row(new double[]{0,-1,0},
-                UI.Glyph("keys",12.5,UI.Muted,1.5),
-                UI.Margin(UI.T(Desktop.Mode(Data.Settings)+" · "+Desktop.Hotkey(Data.Settings),11.5,UI.Sub,false),8,0,6),
+                UI.Glyph("keys",12.5,p.InkMuted,1.5),
+                UI.Margin(UI.T(Desktop.Mode(Data.Settings)+" · "+Desktop.Hotkey(Data.Settings),11.5,p.InkSub,false),8,0,6),
                 chev);
             var card=new Border {
                 Child=UI.Margin(barInner,10,0,9,0),
-                Background=UI.B("#0AFFFFFF"),
-                BorderBrush=UI.B(UI.Line),
+                Background=UI.B(p.SurfaceSubtle),
+                BorderBrush=UI.B(p.BorderHairline),
                 BorderThickness=new Thickness(1),
                 CornerRadius=new CornerRadius(7),
                 Height=34,
                 SnapsToDevicePixels=true
             };
-            card.MouseEnter+=delegate { UI.BgTo(card,"#13FFFFFF",100); UI.BorderTo(card,"#24FFFFFF",100); UI.NudgeX(chev,2,110); };
-            card.MouseLeave+=delegate { UI.BgTo(card,"#0AFFFFFF",120); UI.BorderTo(card,UI.Line,120); UI.NudgeX(chev,0,120); };
+            card.MouseEnter+=delegate { UI.BgTo(card,UI.Palette.SurfaceCardHover,100); UI.BorderTo(card,UI.Palette.BorderHover,100); UI.NudgeX(chev,2,110); };
+            card.MouseLeave+=delegate { UI.BgTo(card,UI.Palette.SurfaceSubtle,120); UI.BorderTo(card,UI.Palette.BorderHairline,120); UI.NudgeX(chev,0,120); };
             hotkey.Content=card;
 
             RenderList(true,true);
@@ -682,6 +891,8 @@ namespace HD2Call
             }
             if(item.Kind=="app" && AppCatalog.Packaged(item.Target)) return "Windows 应用";
             if(item.Kind=="folder") return item.Target;
+            if(item.Kind=="script") return (Rules.NormalizeScriptShell(item.ScriptShell)=="cmd"?"CMD":"PowerShell")+(item.Silent?" · 静默":"");
+            if(item.Kind=="combo") return Rules.ParseComboSteps(item.Target).Count+" 个步骤";
             string file=Path.GetFileName(item.Target);
             return String.IsNullOrEmpty(file) ? kind : file;
         }
@@ -698,6 +909,7 @@ namespace HD2Call
 
         private void RenderList(bool resetScroll,bool animate=false)
         {
+            GlassPalette p=UI.Palette;
             string q=search.Text.Trim();
             string directionQuery=Rules.DirectionQuery(q);
             entries.Children.Clear();
@@ -731,12 +943,11 @@ namespace HD2Call
 
                 if(selected==null)
                 {
-                    // Serene minimalist section header — no vertical bar, no horizontal divider line
-                    var sectionName=UI.T(group.Name,12.5,UI.Sub,true);
-                    var secCount=UI.T(matched.Count.ToString(),11.5,UI.Muted,false);
+                    var sectionName=UI.T(group.Name,12.5,p.InkSub,true);
+                    var secCount=UI.T(matched.Count.ToString(),11.5,p.InkMuted,false);
                     FrameworkElement secPrefix=Data.HasUsablePrefix(group)
-                        ? (FrameworkElement)UI.PrefixGlyphs(group.Prefix,11,UI.Dim)
-                        : UI.T("未设前缀",11,UI.Red);
+                        ? (FrameworkElement)UI.PrefixGlyphs(group.Prefix,11,p.InkDim)
+                        : UI.T("未设前缀",11,p.InkRed);
                     var headRow=UI.H(
                         sectionName,
                         UI.Margin(secCount,8,0,0,0),
@@ -781,9 +992,9 @@ namespace HD2Call
                     btnRow.Children.Add(UI.Btn("清空搜索",delegate { search.Clear(); },"normal"));
 
                 var empty=UI.V(
-                    UI.Center(UI.Glyph(q==""?"folder":"search",24,UI.Dim,1.4)),
-                    UI.Margin(UI.Center(UI.T(headline,14.5,UI.Text,true)),0,12),
-                    UI.Margin(UI.Center(UI.T(desc,12.5,UI.Muted)),0,6),
+                    UI.Center(UI.Glyph(q==""?"folder":"search",24,p.InkDim,1.4)),
+                    UI.Margin(UI.Center(UI.T(headline,14.5,p.InkText,true)),0,12),
+                    UI.Margin(UI.Center(UI.T(desc,12.5,p.InkMuted)),0,6),
                     UI.Margin(UI.Center(btnRow),0,16));
                 entries.Children.Add(UI.Margin(empty,0,72));
             }
@@ -827,14 +1038,21 @@ namespace HD2Call
 
         private Border BuildCard(Category group,Entry item,int posInGroup,int groupCount)
         {
-            // Minimalist frosted-glass card: unboxed icon, clean type, flat glass keys, quiet hover-revealed actions
-            var nameText=UI.T(item.Name,14,UI.Text,true);
-            var brokenPill=UI.Box(UI.Margin(UI.T("失效",10,UI.Amber,false),5,0.5,5,1), "#24E0B469", 4);
-            brokenPill.ToolTip="目标路径或自定义图标文件不存在，请编辑修正";
-            brokenPill.Visibility=brokenIds.Contains(item.Id)?Visibility.Visible:Visibility.Collapsed;
-            brokenPills[item.Id]=brokenPill;
-            var nameRow=UI.Row(new double[]{-1,0},nameText,UI.Margin(brokenPill,7,0,0,0));
-            var subText=UI.Margin(UI.T(Subtitle(item),11.5,UI.Muted),0,1.5);
+            GlassPalette p=UI.Palette;
+            var nameText=UI.T(item.Name,14,p.InkText,true);
+
+            var brokenBadge=UI.Btn(UI.T("路径失效",10,p.InkAmber,false),delegate { Edit(item,null); },"bare");
+            brokenBadge.Height=18;
+            brokenBadge.Padding=new Thickness(6,0,6,0);
+            brokenBadge.Background=UI.Alpha(p.InkAmber,32);
+            brokenBadge.BorderBrush=UI.Alpha(p.InkAmber,84);
+            brokenBadge.BorderThickness=new Thickness(1);
+            brokenBadge.ToolTip="目标路径或自定义图标文件不存在，点击立即修复";
+            brokenBadge.Visibility=brokenIds.Contains(item.Id)?Visibility.Visible:Visibility.Collapsed;
+            brokenPills[item.Id]=brokenBadge;
+
+            var nameRow=UI.Row(new double[]{-1,0},nameText,UI.Margin(brokenBadge,7,0,0,0));
+            var subText=UI.Margin(UI.T(Subtitle(item),11.5,p.InkMuted),0,1.5);
             var textBlock=UI.V(nameRow,subText);
             textBlock.VerticalAlignment=VerticalAlignment.Center;
             var topRow=UI.Row(new double[]{32,-1},UI.EntryIcon(item,32),UI.Margin(textBlock,11,0,0));
@@ -850,21 +1068,21 @@ namespace HD2Call
             };
             seqView.ToolTip=Keys.Arrows(item.Code)+"   ·   "+item.Code;
 
-            var run=UI.IconBtn("run","立即运行 "+item.Name,null,12,UI.Sub);
+            var run=UI.IconBtn("run","立即运行 "+item.Name,null,12,p.InkSub);
             var runGlyph=(FrameworkElement)run.Content;
             run.Click+=delegate { UI.Pop(run,0.86,110); LaunchItem(item); };
-            run.MouseEnter+=delegate { UI.SetGlyphColor(runGlyph,UI.Mint); run.Background=UI.Alpha(UI.Mint,28); };
-            run.MouseLeave+=delegate { UI.SetGlyphColor(runGlyph,UI.Sub); run.Background=Brushes.Transparent; };
+            run.MouseEnter+=delegate { UI.SetGlyphColor(runGlyph,UI.Palette.InkMint); run.Background=UI.Alpha(UI.Palette.InkMint,UI.Palette.MintRowAlpha); };
+            run.MouseLeave+=delegate { UI.SetGlyphColor(runGlyph,UI.Palette.InkSub); run.Background=Brushes.Transparent; };
 
-            var edit=UI.IconBtn("edit","编辑 "+item.Name,delegate {Edit(item,null);},12.5,UI.Sub);
+            var edit=UI.IconBtn("edit","编辑 "+item.Name,delegate {Edit(item,null);},12.5,p.InkSub);
             var editGlyph=(FrameworkElement)edit.Content;
-            edit.MouseEnter+=delegate { UI.SetGlyphColor(editGlyph,UI.Text); edit.Background=UI.B("#18FFFFFF"); };
-            edit.MouseLeave+=delegate { UI.SetGlyphColor(editGlyph,UI.Sub); edit.Background=Brushes.Transparent; };
+            edit.MouseEnter+=delegate { UI.SetGlyphColor(editGlyph,UI.Palette.InkText); edit.Background=UI.B(UI.Palette.HoverGhost); };
+            edit.MouseLeave+=delegate { UI.SetGlyphColor(editGlyph,UI.Palette.InkSub); edit.Background=Brushes.Transparent; };
 
-            var remove=UI.IconBtn("trash","删除 "+item.Name,delegate {Delete(item);},12.5,UI.Sub);
+            var remove=UI.IconBtn("trash","删除 "+item.Name,delegate {Delete(item);},12.5,p.InkSub);
             var removeGlyph=(FrameworkElement)remove.Content;
-            remove.MouseEnter+=delegate { UI.SetGlyphColor(removeGlyph,UI.Red); remove.Background=UI.Alpha(UI.Red,28); };
-            remove.MouseLeave+=delegate { UI.SetGlyphColor(removeGlyph,UI.Sub); remove.Background=Brushes.Transparent; };
+            remove.MouseEnter+=delegate { UI.SetGlyphColor(removeGlyph,UI.Palette.InkRed); remove.Background=UI.Alpha(UI.Palette.InkRed,UI.Palette.RedRowAlpha); };
+            remove.MouseLeave+=delegate { UI.SetGlyphColor(removeGlyph,UI.Palette.InkSub); remove.Background=Brushes.Transparent; };
 
             run.Width=edit.Width=remove.Width=26;
             run.Height=edit.Height=remove.Height=26;
@@ -890,14 +1108,26 @@ namespace HD2Call
 
             var body=UI.Margin(UI.Rows(new double[]{36,-1},topRow,bottomRow),14,10,12,10);
 
+            var beforeBar=new Border { Width=2, CornerRadius=new CornerRadius(1), Background=UI.B(p.BorderFocus), HorizontalAlignment=HorizontalAlignment.Left, Margin=new Thickness(0,10,0,10), Opacity=0, IsHitTestVisible=false };
+            var afterBar=new Border { Width=2, CornerRadius=new CornerRadius(1), Background=UI.B(p.BorderFocus), HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(0,10,0,10), Opacity=0, IsHitTestVisible=false };
+            var topBar=new Border { Height=2, CornerRadius=new CornerRadius(1), Background=UI.B(p.BorderFocus), VerticalAlignment=VerticalAlignment.Top, Margin=new Thickness(10,0,10,0), Opacity=0, IsHitTestVisible=false };
+            var botBar=new Border { Height=2, CornerRadius=new CornerRadius(1), Background=UI.B(p.BorderFocus), VerticalAlignment=VerticalAlignment.Bottom, Margin=new Thickness(10,0,10,0), Opacity=0, IsHitTestVisible=false };
+            var cardLayer=new Grid();
+            cardLayer.Children.Add(body);
+            cardLayer.Children.Add(beforeBar);
+            cardLayer.Children.Add(afterBar);
+            cardLayer.Children.Add(topBar);
+            cardLayer.Children.Add(botBar);
+
             var card=new Border {
-                Child=body,
-                Background=UI.B(UI.Panel),
-                BorderBrush=UI.B(UI.Line),
+                Child=cardLayer,
+                Background=UI.B(p.SurfaceCard),
+                BorderBrush=UI.B(p.BorderHairline),
                 BorderThickness=new Thickness(1),
                 CornerRadius=new CornerRadius(10),
                 Height=84,
                 Cursor=Cursors.Arrow,
+                AllowDrop=true,
                 SnapsToDevicePixels=true
             };
 
@@ -908,22 +1138,86 @@ namespace HD2Call
             };
 
             Action highlightOn=delegate {
-                UI.BgTo(card,UI.PanelHover,100);
-                UI.BorderTo(card,"#28FFFFFF",100);
+                UI.BgTo(card,UI.Palette.SurfaceCardHover,100);
+                UI.BorderTo(card,UI.Palette.BorderHover,100);
                 UI.FadeTo(actions,0.92,100);
             };
             Action highlightOff=delegate {
                 if(card.IsMouseOver || card.IsKeyboardFocusWithin) return;
-                UI.BgTo(card,UI.Panel,130);
-                UI.BorderTo(card,UI.Line,130);
+                UI.BgTo(card,UI.Palette.SurfaceCard,130);
+                UI.BorderTo(card,UI.Palette.BorderHairline,130);
                 UI.FadeTo(actions,0.0,130);
             };
             card.MouseEnter+=delegate { highlightOn(); };
             card.MouseLeave+=delegate { highlightOff(); };
             card.GotKeyboardFocus+=delegate { highlightOn(); };
             card.LostKeyboardFocus+=delegate { highlightOff(); };
+            card.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
+                if(IsInsideButton(e.OriginalSource as DependencyObject))
+                {
+                    dragStartPoint=null;
+                    dragEntryId=null;
+                    return;
+                }
+                dragStartPoint=e.GetPosition(this);
+                dragEntryId=item.Id;
+                dragGroupId=null;
+            };
+            card.PreviewMouseMove+=delegate(object sender,MouseEventArgs e) {
+                if(e.LeftButton!=MouseButtonState.Pressed || dragEntryId!=item.Id || !dragStartPoint.HasValue) return;
+                Vector diff=e.GetPosition(this)-dragStartPoint.Value;
+                if(Math.Abs(diff.X)>=SystemParameters.MinimumHorizontalDragDistance || Math.Abs(diff.Y)>=SystemParameters.MinimumVerticalDragDistance)
+                {
+                    dragStartPoint=null;
+                    string movingId=dragEntryId;
+                    dragEntryId=null;
+                    DragDrop.DoDragDrop(card,new DataObject(EntryDragFormat,movingId),DragDropEffects.Move);
+                }
+            };
             card.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
-                if(e.ClickCount==2) { e.Handled=true; Edit(item,null); }
+                if(e.ClickCount==2 && !IsInsideButton(e.OriginalSource as DependencyObject)) { e.Handled=true; Edit(item,null); }
+            };
+            Action clearDropCue=delegate {
+                beforeBar.Opacity=afterBar.Opacity=topBar.Opacity=botBar.Opacity=0;
+                card.BorderBrush=UI.B(card.IsMouseOver?UI.Palette.BorderHover:UI.Palette.BorderHairline);
+            };
+            card.DragOver+=delegate(object sender,DragEventArgs e) {
+                if(!e.Data.GetDataPresent(EntryDragFormat)) return;
+                string movingId=e.Data.GetData(EntryDragFormat) as string;
+                Entry moving=Data.Entries.FirstOrDefault(x=>x.Id==movingId);
+                if(moving==null || moving.Id==item.Id || moving.Group!=item.Group)
+                {
+                    clearDropCue();
+                    e.Effects=DragDropEffects.None;
+                    e.Handled=true;
+                    return;
+                }
+                Point pt=e.GetPosition(card);
+                bool twoCol=columns==2;
+                bool insertAfter=twoCol ? (pt.X>=card.ActualWidth*0.5) : (pt.Y>=card.ActualHeight*0.5);
+                beforeBar.Opacity=(twoCol && !insertAfter)?1:0;
+                afterBar.Opacity=(twoCol && insertAfter)?1:0;
+                topBar.Opacity=(!twoCol && !insertAfter)?1:0;
+                botBar.Opacity=(!twoCol && insertAfter)?1:0;
+                card.BorderBrush=UI.B(UI.Palette.BorderFocus);
+                e.Effects=DragDropEffects.Move;
+                e.Handled=true;
+            };
+            card.DragLeave+=delegate { clearDropCue(); };
+            card.Drop+=delegate(object sender,DragEventArgs e) {
+                clearDropCue();
+                if(!e.Data.GetDataPresent(EntryDragFormat)) return;
+                string movingId=e.Data.GetData(EntryDragFormat) as string;
+                Entry moving=Data.Entries.FirstOrDefault(x=>x.Id==movingId);
+                if(moving!=null && moving.Id!=item.Id && moving.Group==item.Group)
+                {
+                    Point pt=e.GetPosition(card);
+                    bool insertAfter=columns==2 ? (pt.X>=card.ActualWidth*0.5) : (pt.Y>=card.ActualHeight*0.5);
+                    var copy=Data.Copy();
+                    if(copy.ReorderEntry(moving.Id,item.Id,insertAfter) && Save(copy,selected))
+                        ShowToast("已调整排序");
+                }
+                e.Handled=true;
             };
             return card;
         }
@@ -992,9 +1286,9 @@ namespace HD2Call
 
         private void LaunchItem(Entry item)
         {
-            bool accepted=Actions.Run(item,delegate(string error) {
+            bool accepted=Actions.Run(item,Data,delegate(string error) {
                 Dialog(new NoticeSheet("执行失败",error,"知道了",true));
-            }, delegate { return IsLoaded && !InDialog; });
+            }, delegate { return IsLoaded && !InDialog; }, true);
             string toast = FormatLaunchToast(item, accepted);
             if (toast != null) ShowToast(toast);
         }
@@ -1026,9 +1320,21 @@ namespace HD2Call
             try
             {
                 Rules.Validate(updated);
+                string nextPreset=Rules.NormalizeGlassPreset(updated.Settings.GlassPreset);
+                bool themeChanged=!String.Equals(UI.CurrentGlassPreset,nextPreset,StringComparison.Ordinal);
                 if(StoreChanges!=null) StoreChanges(updated);
                 Data=updated;
-                SelectGroup(group);
+                if(themeChanged)
+                {
+                    UI.ApplyGlassPreset(nextPreset,Application.Current);
+                    selected=group;
+                    if(search.Text!="") search.Clear();
+                    ApplyGlassPreset();
+                }
+                else
+                {
+                    SelectGroup(group);
+                }
                 return true;
             }
             catch(Exception ex) { Dialog(new NoticeSheet("保存失败",ex.Message,"知道了",true)); return false; }
@@ -1043,8 +1349,20 @@ namespace HD2Call
 
         private void Delete(Entry item)
         {
-            if(!Dialog(new ConfirmSheet("删除战备","从 HD2Call 移除「"+item.Name+"」？原文件将保留。","删除"))) return;
-            var copy=Data.Copy(); copy.Entries.RemoveAll(e=>e.Id==item.Id);Save(copy,selected);
+            var referencing = Data.FindCombosReferencing(item.Id);
+            string body = "从 HD2Call 移除「" + item.Name + "」？原文件将保留。";
+            double height = 212;
+            if (referencing.Count > 0)
+            {
+                var names = referencing.Take(4).Select(c => "「" + c.Name + "」");
+                string list = String.Join("、", names) + (referencing.Count > 4 ? " 等 " + referencing.Count + " 项" : "");
+                body += "\n\n以下组合战备引用了此项，删除后将移除对应步骤（若组合变空将一并删除）：\n" + list;
+                height = 258;
+            }
+            if(!Dialog(new ConfirmSheet("删除战备",body,"删除",height))) return;
+            var copy=Data.Copy();
+            copy.RemoveEntryCleaningCombos(item.Id);
+            Save(copy,selected);
         }
 
         private void EditGroup(string id)
@@ -1057,14 +1375,61 @@ namespace HD2Call
         private void Choose()
         {
             var chooser=new ScanSheet(Data);
-            if(Dialog(chooser)) Edit(null,chooser.Selection);
+            if(!Dialog(chooser)) return;
+            if(chooser.BatchSelection!=null && chooser.BatchSelection.Count>0)
+            {
+                var copy=Data.Copy();
+                Category targetGroup=copy.Groups.FirstOrDefault(g=>g.Id==chooser.BatchGroupId);
+                if(targetGroup==null || !copy.HasUsablePrefix(targetGroup))
+                {
+                    Dialog(new NoticeSheet("无法批量添加","所选分类尚未设置有效前缀，请先在分类设置中完善。","知道了",true));
+                    return;
+                }
+                int added=0, skipped=0;
+                foreach(FoundApp app in chooser.BatchSelection)
+                {
+                    var suffixes=Rules.SuggestSuffixes(copy,targetGroup,null,null);
+                    if(suffixes.Count==0) { skipped++; continue; }
+                    copy.Entries.Add(new Entry {
+                        Group=targetGroup.Id,
+                        Name=app.Name,
+                        Kind=String.IsNullOrEmpty(app.Kind)?"app":app.Kind,
+                        Target=app.Path,
+                        Code=targetGroup.Prefix+suffixes[0]
+                    });
+                    added++;
+                }
+                if(added>0)
+                {
+                    if(Save(copy,selected))
+                    {
+                        string msg="已批量添加 "+added+" 个应用至「"+targetGroup.Name+"」";
+                        if(skipped>0) msg+="（跳过 "+skipped+" 项：可用指令已满）";
+                        ShowToast(msg,skipped>0?UI.Palette.InkAmber:UI.Palette.InkMint);
+                    }
+                }
+                else
+                {
+                    Dialog(new NoticeSheet("未能添加应用","所选分类「"+targetGroup.Name+"」的可用方向指令已满，无法自动分配。","知道了",true));
+                }
+                return;
+            }
+            if(chooser.Selection!=null) Edit(null,chooser.Selection);
         }
 
         internal void Preferences()
         {
             if(InDialog) return;
             var copy=Data.Copy();
-            if(Dialog(new SettingsSheet(copy.Settings))) Save(copy,selected);
+            var sheet=new SettingsSheet(copy.Settings,Data);
+            if(!Dialog(sheet)) return;
+            if(sheet.ImportedLibrary!=null)
+            {
+                if(Save(sheet.ImportedLibrary,null))
+                    ShowToast("已导入配置");
+                return;
+            }
+            Save(copy,selected);
         }
 
         internal void OpenPractice()

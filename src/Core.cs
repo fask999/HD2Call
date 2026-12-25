@@ -13,6 +13,7 @@ namespace HD2Call
         WaitingDouble,
         PausedManual,
         PausedFullScreen,
+        PausedProcess,
         PausedModal,
         Practice
     }
@@ -42,12 +43,19 @@ namespace HD2Call
         public string Target { get; set; }
         public string IconPath { get; set; }
         public string Note { get; set; }
+        public string Arguments { get; set; }
+        public string WorkingDir { get; set; }
+        public bool NewInstance { get; set; }
+        public string ScriptShell { get; set; }
+        public bool Silent { get; set; }
 
         public Entry()
         {
             Id = Guid.NewGuid().ToString("N");
-            Name = Group = Code = Target = Note = IconPath = "";
+            Name = Group = Code = Target = Note = IconPath = Arguments = WorkingDir = "";
             Kind = "app";
+            ScriptShell = "powershell";
+            Silent = true;
         }
     }
 
@@ -60,6 +68,11 @@ namespace HD2Call
         public bool AutoStart { get; set; }
         public bool PauseInFullScreen { get; set; }
         public string OverlayPosition { get; set; }
+        public bool ToggleExistingWindow { get; set; }
+        public string DirectionKeys { get; set; }
+        public string OverlayMonitor { get; set; }
+        public string GlassPreset { get; set; }
+        public List<string> PauseProcesses { get; set; }
         public double? WindowWidth { get; set; }
         public double? WindowHeight { get; set; }
         public double? WindowLeft { get; set; }
@@ -72,6 +85,11 @@ namespace HD2Call
             Animation = "fade";
             PauseInFullScreen = true;
             OverlayPosition = "top-left";
+            ToggleExistingWindow = true;
+            DirectionKeys = "wasd";
+            OverlayMonitor = "foreground";
+            GlassPreset = "smoke";
+            PauseProcesses = new List<string>();
         }
     }
 
@@ -178,20 +196,223 @@ namespace HD2Call
             Entries[targetIdx] = tmp;
             return true;
         }
+
+        public bool ReorderGroup(string draggedId, string targetId, bool insertAfter)
+        {
+            if (String.IsNullOrEmpty(draggedId) || String.IsNullOrEmpty(targetId) || draggedId == targetId) return false;
+            int draggedIdx = Groups.FindIndex(g => g.Id == draggedId);
+            int targetIdx = Groups.FindIndex(g => g.Id == targetId);
+            if (draggedIdx < 0 || targetIdx < 0) return false;
+            Category dragged = Groups[draggedIdx];
+            Groups.RemoveAt(draggedIdx);
+            int newTargetIdx = Groups.FindIndex(g => g.Id == targetId);
+            int insertIdx = insertAfter ? newTargetIdx + 1 : newTargetIdx;
+            if (insertIdx == draggedIdx)
+            {
+                Groups.Insert(draggedIdx, dragged);
+                return false;
+            }
+            Groups.Insert(insertIdx, dragged);
+            return true;
+        }
+
+        public bool ReorderEntry(string draggedId, string targetId, bool insertAfter)
+        {
+            if (String.IsNullOrEmpty(draggedId) || String.IsNullOrEmpty(targetId) || draggedId == targetId) return false;
+            int draggedIdx = Entries.FindIndex(e => e.Id == draggedId);
+            int targetIdx = Entries.FindIndex(e => e.Id == targetId);
+            if (draggedIdx < 0 || targetIdx < 0) return false;
+            Entry dragged = Entries[draggedIdx];
+            Entry target = Entries[targetIdx];
+            if (dragged.Group != target.Group) return false;
+            string groupId = dragged.Group;
+            var beforeOrder = Entries.Where(e => e.Group == groupId).Select(e => e.Id).ToList();
+            Entries.RemoveAt(draggedIdx);
+            int newTargetIdx = Entries.FindIndex(e => e.Id == targetId);
+            int insertIdx = insertAfter ? newTargetIdx + 1 : newTargetIdx;
+            Entries.Insert(insertIdx, dragged);
+            var afterOrder = Entries.Where(e => e.Group == groupId).Select(e => e.Id).ToList();
+            if (beforeOrder.SequenceEqual(afterOrder, StringComparer.Ordinal))
+            {
+                Entries.RemoveAt(insertIdx);
+                Entries.Insert(draggedIdx, dragged);
+                return false;
+            }
+            return true;
+        }
+
+        public List<Entry> FindCombosReferencing(string entryId)
+        {
+            if (String.IsNullOrEmpty(entryId)) return new List<Entry>();
+            return Entries.Where(e => e != null && e.Kind == "combo" && e.Id != entryId &&
+                Rules.ParseComboSteps(e.Target).Contains(entryId, StringComparer.Ordinal)).ToList();
+        }
+
+        public int RemoveEntryCleaningCombos(string entryId)
+        {
+            if (String.IsNullOrEmpty(entryId)) return 0;
+            if (Entries.RemoveAll(e => e.Id == entryId) == 0) return 0;
+            var toRemove = new Queue<string>();
+            toRemove.Enqueue(entryId);
+            var touched = new HashSet<string>(StringComparer.Ordinal);
+            while (toRemove.Count > 0)
+            {
+                string deadId = toRemove.Dequeue();
+                for (int i = Entries.Count - 1; i >= 0; i--)
+                {
+                    Entry e = Entries[i];
+                    if (e.Kind != "combo") continue;
+                    var steps = Rules.ParseComboSteps(e.Target);
+                    int before = steps.Count;
+                    steps.RemoveAll(id => String.Equals(id, deadId, StringComparison.Ordinal));
+                    if (steps.Count == before) continue;
+                    touched.Add(e.Id);
+                    if (steps.Count == 0)
+                    {
+                        Entries.RemoveAt(i);
+                        toRemove.Enqueue(e.Id);
+                    }
+                    else
+                    {
+                        e.Target = Rules.FormatComboSteps(steps);
+                    }
+                }
+            }
+            return touched.Count;
+        }
     }
 
     public static class Rules
     {
-        public static readonly string[] Kinds = { "app", "file", "folder", "web", "keys", "system" };
-        public static readonly string[] KindNames = { "应用程序", "文件", "文件夹", "网页", "键盘快捷键", "系统控制" };
+        public static readonly string[] Kinds = { "app", "file", "folder", "web", "keys", "system", "script", "combo" };
+        public static readonly string[] KindNames = { "应用程序", "文件", "文件夹", "网页", "键盘快捷键", "系统控制", "命令 / 脚本", "组合战备" };
         public static readonly string[] Commands = { "mute", "volup", "voldown", "play", "next", "prev", "desktop", "settings", "lock" };
         public static readonly string[] CommandNames = { "静音切换", "增大音量", "减小音量", "播放 / 暂停", "下一曲", "上一曲", "显示桌面", "打开 Windows 设置", "锁定电脑" };
         public static readonly string[] OverlayPositions = { "top-left", "top-center", "top-right", "bottom-left", "bottom-right" };
         public static readonly string[] OverlayPositionNames = { "左上角", "顶部居中", "右上角", "左下角", "右下角" };
+        public static readonly string[] DirectionKeyModes = { "wasd", "arrows", "both" };
+        public static readonly string[] DirectionKeyModeNames = { "仅 WASD", "仅方向键", "WASD 与方向键" };
+        public static readonly string[] OverlayMonitors = { "foreground", "cursor", "primary" };
+        public static readonly string[] OverlayMonitorNames = { "前台窗口所在屏", "鼠标所在屏", "主显示器" };
+        public static readonly string[] GlassPresets = { "smoke", "clear", "frost" };
+        public static readonly string[] GlassPresetNames = { "深烟", "通透", "浅霜" };
+        public static readonly string[] ScriptShells = { "powershell", "cmd" };
+        public static readonly string[] ScriptShellNames = { "PowerShell", "命令提示符 (CMD)" };
         public static string NormalizeOverlayPosition(string pos)
         {
             if (!String.IsNullOrEmpty(pos) && OverlayPositions.Contains(pos)) return pos;
             return "top-left";
+        }
+        public static string NormalizeDirectionKeys(string mode)
+        {
+            if (!String.IsNullOrEmpty(mode) && DirectionKeyModes.Contains(mode)) return mode;
+            return "wasd";
+        }
+        public static string NormalizeOverlayMonitor(string monitor)
+        {
+            if (!String.IsNullOrEmpty(monitor) && OverlayMonitors.Contains(monitor)) return monitor;
+            return "foreground";
+        }
+        public static string NormalizeGlassPreset(string preset)
+        {
+            if (!String.IsNullOrEmpty(preset) && GlassPresets.Contains(preset)) return preset;
+            return "smoke";
+        }
+        public static string NormalizeScriptShell(string shell)
+        {
+            if (!String.IsNullOrEmpty(shell) && ScriptShells.Contains(shell)) return shell;
+            return "powershell";
+        }
+        public static string NormalizeProcessName(string name)
+        {
+            if (String.IsNullOrWhiteSpace(name)) return "";
+            string cleaned = name.Trim().Trim('"').Trim();
+            if (cleaned.Length == 0) return "";
+            if (cleaned.IndexOf('\\') >= 0 || cleaned.IndexOf('/') >= 0)
+            {
+                try { cleaned = Path.GetFileName(cleaned); }
+                catch (ArgumentException) { return ""; }
+            }
+            if (String.IsNullOrWhiteSpace(cleaned)) return "";
+            if (!cleaned.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                cleaned += ".exe";
+            return cleaned.ToLowerInvariant();
+        }
+        public static List<string> ParseComboSteps(string target)
+        {
+            var result = new List<string>();
+            if (String.IsNullOrWhiteSpace(target)) return result;
+            foreach (string part in target.Split(','))
+            {
+                string id = part.Trim();
+                if (id.Length > 0) result.Add(id);
+            }
+            return result;
+        }
+        public static string FormatComboSteps(IEnumerable<string> ids)
+        {
+            if (ids == null) return "";
+            return String.Join(",", ids.Where(s => !String.IsNullOrWhiteSpace(s)).Select(s => s.Trim()));
+        }
+        public static string ValidateCombo(IEnumerable<Entry> entries, string entryId, string target)
+        {
+            var steps = ParseComboSteps(target);
+            if (steps.Count == 0) return "请至少添加一个组合步骤。";
+            var byId = new Dictionary<string, Entry>(StringComparer.Ordinal);
+            if (entries != null)
+            {
+                foreach (Entry e in entries)
+                {
+                    if (e != null && !String.IsNullOrWhiteSpace(e.Id) && !byId.ContainsKey(e.Id))
+                        byId.Add(e.Id, e);
+                }
+            }
+            foreach (string stepId in steps)
+            {
+                if (!String.IsNullOrEmpty(entryId) && String.Equals(stepId, entryId, StringComparison.Ordinal))
+                    return "组合战备不能引用自身。";
+                if (!byId.ContainsKey(stepId))
+                    return "引用的战备不存在，可能已被删除。";
+            }
+            var visiting = new HashSet<string>(StringComparer.Ordinal);
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            if (!String.IsNullOrEmpty(entryId)) visiting.Add(entryId);
+            foreach (string stepId in steps)
+            {
+                if (HasComboCycle(stepId, entryId, steps, byId, visiting, visited))
+                    return "组合战备不能存在循环引用。";
+            }
+            return null;
+        }
+        private static bool HasComboCycle(string nodeId, string selfId, List<string> selfSteps,
+            Dictionary<string, Entry> byId, HashSet<string> visiting, HashSet<string> visited)
+        {
+            if (visiting.Contains(nodeId)) return true;
+            if (visited.Contains(nodeId)) return false;
+            List<string> nextSteps;
+            if (!String.IsNullOrEmpty(selfId) && String.Equals(nodeId, selfId, StringComparison.Ordinal))
+            {
+                nextSteps = selfSteps;
+            }
+            else
+            {
+                Entry node;
+                if (!byId.TryGetValue(nodeId, out node) || node.Kind != "combo")
+                {
+                    visited.Add(nodeId);
+                    return false;
+                }
+                nextSteps = ParseComboSteps(node.Target);
+            }
+            visiting.Add(nodeId);
+            foreach (string next in nextSteps)
+            {
+                if (HasComboCycle(next, selfId, selfSteps, byId, visiting, visited))
+                    return true;
+            }
+            visiting.Remove(nodeId);
+            visited.Add(nodeId);
+            return false;
         }
         public static bool IsSequence(string s, int min, int max)
         {
@@ -306,7 +527,11 @@ namespace HD2Call
             if (!new[] {"hold","tap","double"}.Contains(lib.Settings.Mode) ||
                 !new[] {"fade","slide","none"}.Contains(lib.Settings.Animation) ||
                 (!String.IsNullOrEmpty(lib.Settings.OverlayPosition) && !OverlayPositions.Contains(lib.Settings.OverlayPosition)) ||
-                !Keys.ValidTrigger(lib.Settings.Trigger) || lib.Settings.Modifiers < 0 || lib.Settings.Modifiers > 15)
+                (!String.IsNullOrEmpty(lib.Settings.DirectionKeys) && !DirectionKeyModes.Contains(lib.Settings.DirectionKeys)) ||
+                (!String.IsNullOrEmpty(lib.Settings.OverlayMonitor) && !OverlayMonitors.Contains(lib.Settings.OverlayMonitor)) ||
+                (!String.IsNullOrEmpty(lib.Settings.GlassPreset) && !GlassPresets.Contains(lib.Settings.GlassPreset)) ||
+                (lib.Settings.PauseProcesses != null && lib.Settings.PauseProcesses.Any(String.IsNullOrWhiteSpace)) ||
+                !Keys.ValidTrigger(lib.Settings.Trigger, lib.Settings.DirectionKeys) || lib.Settings.Modifiers < 0 || lib.Settings.Modifiers > 15)
                 throw new InvalidDataException("呼叫设置无效。");
             var ids = new HashSet<string>();
             var groups = new Dictionary<string,Category>(StringComparer.Ordinal);
@@ -324,10 +549,18 @@ namespace HD2Call
                 if (e == null || e.Group == null || !groups.TryGetValue(e.Group, out g) ||
                     String.IsNullOrWhiteSpace(e.Id) || !ids.Add(e.Id) || String.IsNullOrWhiteSpace(e.Name)
                     || !Kinds.Contains(e.Kind) || String.IsNullOrWhiteSpace(e.Target) ||
-                    (e.Kind == "system" && !Commands.Contains(e.Target)) || (e.Kind == "keys" && !Keys.ValidKeys(e.Target)))
+                    (e.Kind == "system" && !Commands.Contains(e.Target)) || (e.Kind == "keys" && !Keys.ValidKeys(e.Target)) ||
+                    (e.Kind == "script" && (String.IsNullOrWhiteSpace(e.ScriptShell) || !ScriptShells.Contains(e.ScriptShell))) ||
+                    (e.Kind != "script" && !String.IsNullOrEmpty(e.ScriptShell) && !ScriptShells.Contains(e.ScriptShell)))
                     throw new InvalidDataException("战备信息无效。");
                 string problem = CheckCodeShape(e.Code, g.Prefix);
                 if (problem != null) throw new InvalidDataException(e.Name + " " + problem);
+            }
+            foreach (Entry e in lib.Entries)
+            {
+                if (e.Kind != "combo") continue;
+                string comboError = ValidateCombo(lib.Entries, e.Id, e.Target);
+                if (comboError != null) throw new InvalidDataException(e.Name + " " + comboError);
             }
             // In ordinal order a duplicate or extension immediately follows its prefix.
             // Sort a view only: the stored list also controls the user's display order.
@@ -345,7 +578,45 @@ namespace HD2Call
     {
         public static readonly string FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HD2Call", "config.json");
         public static string Encode(Library value) { return new JavaScriptSerializer().Serialize(value); }
-        public static Library Decode(string json) { return new JavaScriptSerializer().Deserialize<Library>(json); }
+        private static void Normalize(Library lib)
+        {
+            if (lib == null) return;
+            if (lib.Settings != null)
+            {
+                if (String.IsNullOrEmpty(lib.Settings.OverlayPosition)) lib.Settings.OverlayPosition = "top-left";
+                if (String.IsNullOrEmpty(lib.Settings.DirectionKeys)) lib.Settings.DirectionKeys = "wasd";
+                if (String.IsNullOrEmpty(lib.Settings.OverlayMonitor)) lib.Settings.OverlayMonitor = "foreground";
+                if (String.IsNullOrEmpty(lib.Settings.GlassPreset)) lib.Settings.GlassPreset = "smoke";
+                if (lib.Settings.PauseProcesses == null) lib.Settings.PauseProcesses = new List<string>();
+                else
+                {
+                    var cleaned = new List<string>();
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (string proc in lib.Settings.PauseProcesses)
+                    {
+                        string norm = Rules.NormalizeProcessName(proc);
+                        if (norm.Length > 0 && seen.Add(norm)) cleaned.Add(norm);
+                    }
+                    lib.Settings.PauseProcesses = cleaned;
+                }
+            }
+            if (lib.Entries != null)
+            {
+                foreach (Entry e in lib.Entries)
+                {
+                    if (e == null) continue;
+                    if (e.Arguments == null) e.Arguments = "";
+                    if (e.WorkingDir == null) e.WorkingDir = "";
+                    if (String.IsNullOrEmpty(e.ScriptShell)) e.ScriptShell = "powershell";
+                }
+            }
+        }
+        public static Library Decode(string json)
+        {
+            Library result = new JavaScriptSerializer().Deserialize<Library>(json);
+            Normalize(result);
+            return result;
+        }
         public static Library Load(string path)
         {
             string json = File.ReadAllText(path, Encoding.UTF8);
@@ -366,6 +637,27 @@ namespace HD2Call
             }
             Rules.Validate(result);
             return result;
+        }
+        public static void Export(Library lib, string path)
+        {
+            Rules.Validate(lib);
+            if (String.IsNullOrWhiteSpace(path)) throw new ArgumentException("导出路径无效。", "path");
+            string full = Path.GetFullPath(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full));
+            string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, Encode(lib), new UTF8Encoding(false));
+                if (File.Exists(full)) File.Replace(temp, full, null);
+                else File.Move(temp, full);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+        public static Library Import(string path)
+        {
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                throw new FileNotFoundException("找不到要导入的配置文件。", path);
+            return Load(path);
         }
         internal static Library LoadOrCreate(string path, out string recovery)
         {
@@ -442,11 +734,29 @@ namespace HD2Call
         }
         public static bool ValidTrigger(int key)
         {
-            return key >= 8 && key < 255 && key != Esc && Direction(key) == '\0' && key != 91 && key != 92;
+            return ValidTrigger(key, "wasd");
+        }
+        public static bool ValidTrigger(int key, string directionMode)
+        {
+            return key >= 8 && key < 255 && key != Esc && Direction(key, directionMode) == '\0' && key != 91 && key != 92;
         }
         public static char Direction(int key)
         {
             switch (key) { case 87: return 'W'; case 65: return 'A'; case 83: return 'S'; case 68: return 'D'; default: return '\0'; }
+        }
+        public static char Direction(int key, string directionMode)
+        {
+            string mode = Rules.NormalizeDirectionKeys(directionMode);
+            if (mode == "wasd" || mode == "both")
+            {
+                char wasd = Direction(key);
+                if (wasd != '\0') return wasd;
+            }
+            if (mode == "arrows" || mode == "both")
+            {
+                switch (key) { case 38: return 'W'; case 37: return 'A'; case 40: return 'S'; case 39: return 'D'; }
+            }
+            return '\0';
         }
         public static bool ValidKeys(string value)
         {
@@ -809,7 +1119,7 @@ namespace HD2Call
             }
             // Consume both edges of the cancel key, including automatic repeats.
             ConsumeKey(key, ms);
-            char dir = Keys.Direction(key);
+            char dir = Keys.Direction(key, settings.DirectionKeys);
             if (dir == '\0') Cancel();
             else
             {

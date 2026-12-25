@@ -22,7 +22,12 @@ namespace HD2Call
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
         [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(Point pt, uint flags);
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
         [DllImport("user32.dll")] private static extern IntPtr MonitorFromRect(ref Rect lprc, uint dwFlags);
+        [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint id);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr proc, uint flags, StringBuilder path, ref int length);
         [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
         [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorDetails info);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder text, int count);
@@ -37,10 +42,33 @@ namespace HD2Call
         [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll")] internal static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
         private static readonly uint CurrentProcessId = (uint)Process.GetCurrentProcess().Id;
-        internal static MonitorDetails Monitor()
+        private static readonly HashSet<string> NoiseProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "idle.exe", "system.exe", "registry.exe", "memory compression.exe", "secure system.exe",
+            "lsaiso.exe", "svchost.exe", "csrss.exe", "smss.exe", "wininit.exe", "services.exe",
+            "lsass.exe", "dwm.exe", "fontdrvhost.exe", "winlogon.exe", "spoolsv.exe", "searchindexer.exe",
+            "conhost.exe", "runtimebroker.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe",
+            "dllhost.exe", "wmiprvse.exe", "audiodg.exe", "dashost.exe", "mousocoreworker.exe",
+            "tiworker.exe", "trustedinstaller.exe"
+        };
+        internal static MonitorDetails Monitor(string mode = "foreground")
         {
-            var m = new MonitorDetails { Size = Marshal.SizeOf(typeof(MonitorDetails)) };
-            if (GetMonitorInfo(MonitorFromWindow(GetForegroundWindow(), 1), ref m)) return m;
+            string m = Rules.NormalizeOverlayMonitor(mode);
+            var info = new MonitorDetails { Size = Marshal.SizeOf(typeof(MonitorDetails)) };
+            IntPtr hMon = IntPtr.Zero;
+            if (m == "cursor")
+            {
+                Point pt;
+                if (GetCursorPos(out pt)) hMon = MonitorFromPoint(pt, 2);
+            }
+            else if (m == "primary")
+            {
+                hMon = MonitorFromPoint(new Point { X = 0, Y = 0 }, 1);
+            }
+            else
+            {
+                hMon = MonitorFromWindow(GetForegroundWindow(), 1);
+            }
+            if (hMon != IntPtr.Zero && GetMonitorInfo(hMon, ref info)) return info;
             var area = SystemParameters.WorkArea;
             var fallback = new Rect {
                 L = (int)Math.Round(area.Left),
@@ -48,9 +76,56 @@ namespace HD2Call
                 R = (int)Math.Round(area.Right),
                 B = (int)Math.Round(area.Bottom)
             };
-            m.Bounds = fallback;
-            m.Work = fallback;
-            return m;
+            info.Bounds = fallback;
+            info.Work = fallback;
+            return info;
+        }
+        internal static string ForegroundProcessName()
+        {
+            try
+            {
+                IntPtr hwnd = GetForegroundWindow();
+                if (hwnd == IntPtr.Zero) return "";
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0 || pid == CurrentProcessId) return "";
+                IntPtr proc = OpenProcess(0x1000, false, pid);
+                if (proc == IntPtr.Zero) return "";
+                try
+                {
+                    var sb = new StringBuilder(1024);
+                    int length = sb.Capacity;
+                    if (!QueryFullProcessImageName(proc, 0, sb, ref length)) return "";
+                    return Path.GetFileName(sb.ToString()) ?? "";
+                }
+                finally { CloseHandle(proc); }
+            }
+            catch (Exception) { return ""; }
+        }
+        internal static List<string> RunningProcessNames()
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var result = new List<string>();
+            Process[] all;
+            try { all = Process.GetProcesses(); }
+            catch (Exception) { return result; }
+            foreach (Process proc in all)
+            {
+                try
+                {
+                    if ((uint)proc.Id == CurrentProcessId) continue;
+                    string baseName = proc.ProcessName;
+                    if (String.IsNullOrWhiteSpace(baseName)) continue;
+                    string exe = baseName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? baseName : baseName + ".exe";
+                    string norm = Rules.NormalizeProcessName(exe);
+                    if (norm.Length == 0 || NoiseProcesses.Contains(norm)) continue;
+                    if (seen.Add(norm)) result.Add(exe);
+                }
+                catch (Exception) { /* Process may exit or deny access during enumeration. */ }
+                finally { proc.Dispose(); }
+            }
+            result.Sort(StringComparer.OrdinalIgnoreCase);
+            return result;
         }
         internal static bool TryMonitorDpi(Rect bounds, out double scaleX, out double scaleY)
         {
@@ -187,6 +262,8 @@ namespace HD2Call
         private bool modalBlocked;
         private volatile bool pauseInFullScreen;
         private volatile bool cachedFullScreen;
+        private volatile HashSet<string> pauseProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private volatile string cachedBlockedProcess = "";
         private int requestedGeneration;
         private int appliedGeneration;
         private int currentStateValue;
@@ -196,10 +273,12 @@ namespace HD2Call
         internal Action<ListeningState, long> StateChanged;
         private readonly ManualResetEvent ready = new ManualResetEvent(false);
         private readonly uint ownProcessId = (uint)Process.GetCurrentProcess().Id;
+        internal string BlockedProcessName { get { return cachedBlockedProcess ?? ""; } }
         internal KeyboardService(Library lib, Action<bool,string,bool,Entry> show, bool initiallyDisabled=false)
         {
             disabled = initiallyDisabled;
             pauseInFullScreen = lib.Settings.PauseInFullScreen;
+            pauseProcesses = BuildProcessSet(lib.Settings.PauseProcesses);
             ui = Dispatcher.CurrentDispatcher;
             RefreshFullScreen(this, EventArgs.Empty);
             callback = Handle;
@@ -254,9 +333,41 @@ namespace HD2Call
         {
             return (Desktop.GetAsyncKeyState(key) & 0x8000) != 0;
         }
+        internal static HashSet<string> BuildProcessSet(IEnumerable<string> names)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (names == null) return set;
+            foreach (string raw in names)
+            {
+                string norm = Rules.NormalizeProcessName(raw);
+                if (norm.Length > 0) set.Add(norm);
+            }
+            return set;
+        }
+        internal static string MatchBlockedProcess(HashSet<string> blacklist, string foregroundProcess)
+        {
+            if (blacklist == null || blacklist.Count == 0 || String.IsNullOrWhiteSpace(foregroundProcess)) return "";
+            string norm = Rules.NormalizeProcessName(foregroundProcess);
+            return (norm.Length > 0 && blacklist.Contains(norm)) ? norm : "";
+        }
+        internal void UpdateBlockedProcess(string foregroundProcess)
+        {
+            cachedBlockedProcess = MatchBlockedProcess(pauseProcesses, foregroundProcess);
+            loop.Invoke(new Action(delegate {
+                if ((engine.Active || engine.Waiting) && Blocked())
+                {
+                    bool changed = engine.Active;
+                    engine.Cancel();
+                    if (changed) Notify();
+                }
+                PublishStateIfChanged(false);
+            }));
+        }
         private void RefreshFullScreen(object sender, EventArgs e)
         {
             cachedFullScreen = pauseInFullScreen && Desktop.FullScreen();
+            HashSet<string> blacklist = pauseProcesses;
+            cachedBlockedProcess = blacklist.Count == 0 ? "" : MatchBlockedProcess(blacklist, Desktop.ForegroundProcessName());
         }
         internal static bool IsFullScreenBlocked(bool pauseInFullScreen, bool cachedFullScreen)
         {
@@ -272,6 +383,7 @@ namespace HD2Call
         {
             if (disabled) return true;
             if (limited && !OwnForeground()) return true;
+            if (!String.IsNullOrEmpty(cachedBlockedProcess)) return true;
             return IsFullScreenBlocked(pauseInFullScreen, cachedFullScreen);
         }
         internal static bool HandleKeyEvent(CallEngine engine, KeyReleaseTracker downModifiers,
@@ -287,15 +399,22 @@ namespace HD2Call
             }
             return eat;
         }
-        private ListeningState ComputeState()
+        internal static ListeningState ComputeListeningState(bool modalBlocked, bool disabled, bool waiting,
+            bool limited, string blockedProcess, bool pauseInFullScreen, bool cachedFullScreen)
         {
             if (modalBlocked) return ListeningState.PausedModal;
             if (disabled) return ListeningState.PausedManual;
-            if (engine.Waiting) return ListeningState.WaitingDouble;
+            if (waiting) return ListeningState.WaitingDouble;
             if (limited) return ListeningState.Practice;
+            if (!String.IsNullOrEmpty(blockedProcess)) return ListeningState.PausedProcess;
             if (IsFullScreenBlocked(pauseInFullScreen, cachedFullScreen))
                 return ListeningState.PausedFullScreen;
             return ListeningState.Ready;
+        }
+        private ListeningState ComputeState()
+        {
+            return ComputeListeningState(modalBlocked, disabled, engine.Waiting, limited,
+                cachedBlockedProcess, pauseInFullScreen, cachedFullScreen);
         }
         private void PublishStateIfChanged(bool force)
         {
@@ -323,7 +442,10 @@ namespace HD2Call
             CallIndex current = engine.Index;
             CallIndex next = ReferenceEquals(current.Library, lib) ? current : new CallIndex(lib);
             int nextGen = Interlocked.Increment(ref requestedGeneration);
+            HashSet<string> nextProcesses = BuildProcessSet(lib.Settings.PauseProcesses);
+            pauseProcesses = nextProcesses;
             cachedFullScreen = lib.Settings.PauseInFullScreen && Desktop.FullScreen();
+            cachedBlockedProcess = nextProcesses.Count == 0 ? "" : MatchBlockedProcess(nextProcesses, Desktop.ForegroundProcessName());
             loop.Invoke(new Action(delegate {
                 engine.ApplyIndex(next);
                 trigger = lib.Settings.Trigger;

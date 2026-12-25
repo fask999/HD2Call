@@ -30,6 +30,7 @@ namespace HD2Call
         private readonly ScaleTransform pop = new ScaleTransform(1, 1);
         private IntPtr hwnd;
         private bool hasBackdrop = true;
+        private string lastBackdropPreset;
         private int revision;
         private bool dismissing;
         private string openGroup;
@@ -74,14 +75,33 @@ namespace HD2Call
                 Desktop.MakePassive(this);
                 UI.EnsureLayered(hwnd);
                 UI.SetLayeredAlpha(hwnd, (double)GetValue(WindowAlphaProperty));
-                hasBackdrop = UI.ApplyBackdrop(this, 0x66111317u);
+                string preset = lastBackdropPreset ?? UI.CurrentGlassPreset;
+                lastBackdropPreset = preset;
+                hasBackdrop = UI.ApplyBackdrop(this, BackdropRole.Overlay, preset);
             };
         }
 
-        private static Viewbox KeysPanel(string code, Func<int, KeycapState> stateAt, double size, double available, int popIndex = -1)
+        private void EnsureBackdropPreset(string preset)
+        {
+            string norm = Rules.NormalizeGlassPreset(preset);
+            if (lastBackdropPreset == norm) return;
+            lastBackdropPreset = norm;
+            if (hwnd != IntPtr.Zero)
+                hasBackdrop = UI.ApplyBackdrop(this, BackdropRole.Overlay, norm);
+        }
+
+        private static string DirectionHint(Preferences prefs)
+        {
+            string mode = prefs != null ? Rules.NormalizeDirectionKeys(prefs.DirectionKeys) : "wasd";
+            if (mode == "arrows") return "方向键输入";
+            if (mode == "both") return "WASD / 方向键";
+            return "WASD 输入";
+        }
+
+        private static Viewbox KeysPanel(string code, Func<int, KeycapState> stateAt, double size, double available, GlassPalette palette, int popIndex = -1)
         {
             var box = new Viewbox {
-                Child = UI.Sequence(code, stateAt, size, popIndex, false),
+                Child = UI.Sequence(code, stateAt, size, popIndex, false, palette),
                 Stretch = Stretch.Uniform,
                 StretchDirection = StretchDirection.DownOnly,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -93,19 +113,19 @@ namespace HD2Call
         }
 
         private static FrameworkElement Row(FrameworkElement icon, string label, FrameworkElement keys,
-            bool match, bool focused, bool confirm, bool launched, int count, double height)
+            bool match, bool focused, bool confirm, bool launched, int count, double height, GlassPalette p)
         {
             bool group = count >= 0;
             bool isBold = group || focused || confirm || launched;
             double fontSize = group ? 13.5 : 13;
-            string nameColor = launched ? "#FFFFFF" : (confirm || focused) ? UI.Text : group ? "#ECEFF4" : "#D4DAE4";
+            string nameColor = launched ? p.InkConfirmedName : (confirm || focused) ? p.InkText : group ? p.InkGroupName : p.InkRowName;
             var name = UI.T(label, fontSize, nameColor, isBold);
 
             FrameworkElement meta = null;
             if (group)
-                meta = UI.Margin(UI.T(count.ToString(), 11.5, UI.Muted), 8, 0, 0, 0);
+                meta = UI.Margin(UI.T(count.ToString(), 11.5, p.InkMuted), 8, 0, 0, 0);
             else if (launched)
-                meta = UI.Margin(UI.Glyph("check", 12.5, UI.Mint, 2.2), 7, 0, 0, 0);
+                meta = UI.Margin(UI.Glyph("check", 12.5, p.InkMint, 2.2), 7, 0, 0, 0);
 
             var nameArea = meta != null
                 ? UI.Row(new double[] { -1, 0 }, name, meta)
@@ -118,12 +138,12 @@ namespace HD2Call
                 UI.Margin(nameArea, group ? 6 : 9, 0, 12),
                 keys);
 
-            Brush bg = launched ? UI.Alpha(UI.Mint, 34)
-                : confirm ? UI.B("#1CFFFFFF")
-                : focused ? UI.B("#12FFFFFF")
+            Brush bg = launched ? UI.Alpha(p.InkMint, p.MintRowAlpha)
+                : confirm ? UI.B(p.OverlayRowConfirm)
+                : focused ? UI.B(p.OverlayRowHover)
                 : Brushes.Transparent;
-            Brush border = launched ? UI.Alpha(UI.Mint, 88)
-                : confirm ? UI.B("#2CFFFFFF")
+            Brush border = launched ? UI.Alpha(p.InkMint, p.MintBorderAlpha)
+                : confirm ? UI.B(p.BorderRowConfirm)
                 : null;
 
             var row = UI.BoxBrush(UI.Margin(line, group ? 10 : 8, 0, 8), bg, 6, border);
@@ -132,7 +152,7 @@ namespace HD2Call
             return UI.Margin(row, 0, 1, 0, 1);
         }
 
-        private static FrameworkElement CategoryRow(Library lib, Category g, string code, double width, double height, bool stepped)
+        private static FrameworkElement CategoryRow(Library lib, Category g, string code, double width, double height, bool stepped, GlassPalette p)
         {
             bool enabled = lib.HasUsablePrefix(g);
             bool matches = enabled && g.Prefix.StartsWith(code, StringComparison.Ordinal);
@@ -146,19 +166,19 @@ namespace HD2Call
                     if (i < code.Length) return KeycapState.Typed;
                     if (i == code.Length && code.Length > 0) return KeycapState.Next;
                     return KeycapState.Idle;
-                }, 23, maxKeys, popIdx);
+                }, 23, maxKeys, p, popIdx);
             }
             else
             {
-                caps = UI.T("需设前缀", 11, UI.Red);
+                caps = UI.T("需设前缀", 11, p.InkRed);
             }
             var dot = UI.Center(UI.Dot(g.Color, 6.5));
             return Row(dot, g.Name, caps, matches || !enabled, matches && code.Length > 0, false, false,
-                lib.Entries.Count(e => e.Group == g.Id), height);
+                lib.Entries.Count(e => e.Group == g.Id), height, p);
         }
 
         private static FrameworkElement ActionRow(Entry entry, Category group, string code, double width, double height,
-            bool stepped, bool launched)
+            bool stepped, bool launched, GlassPalette p)
         {
             bool matches = entry.Code.StartsWith(code, StringComparison.Ordinal);
             bool exact = entry.Code == code;
@@ -172,10 +192,10 @@ namespace HD2Call
                 if (i < typed) return KeycapState.Typed;
                 if (i == typed) return KeycapState.Next;
                 return KeycapState.Idle;
-            }, 22, maxKeys, popIdx);
+            }, 22, maxKeys, p, popIdx);
             if (launched && exact && stepped) UI.Pop(keys, 1.04, 115);
-            return Row(UI.EntryIcon(entry, 22), entry.Name, keys, matches, matches && typed > 0, exact, launched && exact,
-                -1, height);
+            return Row(UI.EntryIcon(entry, 22, p), entry.Name, keys, matches, matches && typed > 0, exact, launched && exact,
+                -1, height, p);
         }
 
         private static double ComputeProgress(Library lib, Category group, List<Category> groups, List<Entry> entries,
@@ -216,6 +236,7 @@ namespace HD2Call
         private static FrameworkElement BuildLayout(Library lib, string code, bool wrong, double roomW, double roomH, bool practice,
             bool stepped, bool animateBeam, bool launched, double prevProgress, bool acrylicActive)
         {
+            GlassPalette p = UI.PaletteFor(lib != null && lib.Settings != null ? lib.Settings.GlassPreset : "smoke");
             Category group = lib.SelectedGroup(code);
             bool picking = group == null;
             var entries = picking ? null : lib.Entries.Where(e => e.Group == group.Id).ToList();
@@ -246,27 +267,26 @@ namespace HD2Call
                 part.VerticalAlignment = VerticalAlignment.Top;
                 for (int i = c * perColumn; i < Math.Min(total, (c + 1) * perColumn); i++)
                 {
-                    part.Children.Add(picking ? CategoryRow(lib, groups[i], code, width, height, stepped) :
-                        ActionRow(entries[i], group, code, width, height, stepped, launched));
+                    part.Children.Add(picking ? CategoryRow(lib, groups[i], code, width, height, stepped, p) :
+                        ActionRow(entries[i], group, code, width, height, stepped, launched, p));
                 }
-                if (c > 0) list.Children.Add(new Border { Background = UI.B(UI.Line), Width = 1, Margin = new Thickness(0, 4, 0, 4) });
+                if (c > 0) list.Children.Add(new Border { Background = UI.B(p.BorderDivider), Width = 1, Margin = new Thickness(0, 4, 0, 4) });
                 list.Children.Add(UI.Margin(part, 8, 0, 8));
             }
             if (total == 0)
             {
                 list.Children.Clear();
-                list.Children.Add(UI.Margin(UI.T("这个分类还没有战备", 12.5, UI.Muted), 18, 12, 18, 12));
+                list.Children.Add(UI.Margin(UI.T("这个分类还没有战备", 12.5, p.InkMuted), 18, 12, 18, 12));
             }
 
-            // Minimalist header — calm typography, no bordered badges
             FrameworkElement header;
             if (picking)
             {
                 var brand = UI.H(
                     new Image { Source = Mark.Logo(true), Width = 16, Height = 16 },
-                    UI.Margin(UI.T("HD2Call", 12.5, UI.Sub, true), 7));
+                    UI.Margin(UI.T("HD2Call", 12.5, p.InkSub, true), 7));
                 FrameworkElement right = practice
-                    ? (FrameworkElement)UI.Box(UI.Margin(UI.T("练习", 10.5, UI.Sub, true), 6, 1, 6, 1.5), "#14FFFFFF", 4)
+                    ? (FrameworkElement)UI.Box(UI.Margin(UI.T("练习", 10.5, p.InkSub, true), 6, 1, 6, 1.5), p.PracticeBadgeBg, 4)
                     : null;
                 header = UI.Row(new double[] { -1, 0 }, brand, right);
             }
@@ -274,36 +294,35 @@ namespace HD2Call
             {
                 var title = UI.Row(new double[] { 0, -1, 0 },
                     UI.Dot(group.Color, 6.5),
-                    UI.Margin(UI.T(group.Name, 13.5, UI.Text, true), 8, 0, 0),
-                    UI.Margin(UI.T(total.ToString(), 11.5, UI.Muted), 7, 0, 0));
+                    UI.Margin(UI.T(group.Name, 13.5, p.InkText, true), 8, 0, 0),
+                    UI.Margin(UI.T(total.ToString(), 11.5, p.InkMuted), 7, 0, 0));
                 title.HorizontalAlignment = HorizontalAlignment.Left;
                 FrameworkElement rightHeader = KeysPanel(group.Prefix, delegate(int i) { return KeycapState.Prefix; }, 17,
-                    Math.Min(width * (practice ? .34 : .44), practice ? 136 : 168));
+                    Math.Min(width * (practice ? .34 : .44), practice ? 136 : 168), p);
                 if (practice)
                 {
-                    var pracBadge = UI.Box(UI.Margin(UI.T("练习", 10.5, UI.Sub, true), 6, 1, 6, 1.5), "#14FFFFFF", 4);
+                    var pracBadge = UI.Box(UI.Margin(UI.T("练习", 10.5, p.InkSub, true), 6, 1, 6, 1.5), p.PracticeBadgeBg, 4);
                     pracBadge.VerticalAlignment = VerticalAlignment.Center;
                     rightHeader = UI.H(UI.Margin(pracBadge, 0, 0, 7, 0), rightHeader);
                 }
                 header = UI.Row(new double[] { -1, 0 }, UI.Margin(title, 0, 0, 8), rightHeader);
             }
 
-            // Whisper-quiet integrated footer (same unified glass canvas, zero dark opaque strip)
             FrameworkElement footer;
             if (launched)
             {
                 var confirmPrefix = UI.H(
-                    UI.Glyph("check", 12, UI.Mint, 2.2),
-                    UI.Margin(UI.T(practice ? "匹配成功 · " : "已呼叫 · ", 11, UI.Mint, true), 5));
-                var targetName = UI.T(matched != null ? matched.Name : "", 11, "#FFFFFF", true);
+                    UI.Glyph("check", 12, p.InkMint, 2.2),
+                    UI.Margin(UI.T(practice ? "匹配成功 · " : "已呼叫 · ", 11, p.InkMint, true), 5));
+                var targetName = UI.T(matched != null ? matched.Name : "", 11, p.InkConfirmedName, true);
                 footer = UI.Row(new double[] { 0, -1 }, confirmPrefix, targetName);
             }
             else if (completed)
             {
                 var lockLeft = UI.Row(new double[] { 0, -1 },
-                    UI.H(UI.Dot(UI.GoldLight, 5.5), UI.Margin(UI.T("已锁定 · ", 11, UI.Sub, true), 6)),
-                    UI.T(matched != null ? matched.Name : "", 11, UI.Text, true));
-                footer = UI.Row(new double[] { -1, 0 }, UI.Margin(lockLeft, 0, 0, 8), UI.T("松开执行", 11, UI.Sub));
+                    UI.H(UI.Dot(p.InkAccentDot, 5.5), UI.Margin(UI.T("已锁定 · ", 11, p.InkSub, true), 6)),
+                    UI.T(matched != null ? matched.Name : "", 11, p.InkText, true));
+                footer = UI.Row(new double[] { -1, 0 }, UI.Margin(lockLeft, 0, 0, 8), UI.T("松开执行", 11, p.InkSub));
             }
             else
             {
@@ -311,8 +330,8 @@ namespace HD2Call
                 if (wrong)
                 {
                     footer = UI.H(
-                        UI.Dot(UI.Red, 5.5),
-                        UI.Margin(UI.T(picking ? "前缀不匹配 · 已重置" : "指令不匹配 · 重试当前分类", 11, UI.Red), 6));
+                        UI.Dot(p.InkRed, 5.5),
+                        UI.Margin(UI.T(picking ? "前缀不匹配 · 已重置" : "指令不匹配 · 重试当前分类", 11, p.InkRed), 6));
                 }
                 else
                 {
@@ -320,20 +339,19 @@ namespace HD2Call
                         ? ("另有 " + (total - capacity) + " 项，继续输入")
                         : typed > 0
                             ? ("剩余 " + matchingCount + " 项")
-                            : "WASD 输入";
+                            : DirectionHint(lib.Settings);
                     footer = UI.Row(new double[] { -1, 0 },
-                        UI.T(leftText, 11, typed > 0 ? UI.Sub : UI.Muted),
-                        UI.T("任意键取消", 11, UI.Muted));
+                        UI.T(leftText, 11, typed > 0 ? p.InkSub : p.InkMuted),
+                        UI.T("任意键取消", 11, p.InkMuted));
                 }
             }
 
-            // Ultra-subtle 1px progress hairline (only visible while typing / confirmed / wrong)
             double progress = ComputeProgress(lib, group, groups, entries, code, wrong, completed, launched);
-            string stripHex = wrong ? UI.Red : launched ? UI.Mint : UI.GoldLight;
+            string stripHex = wrong ? p.InkRed : launched ? p.InkMint : p.InkAccentDot;
             FrameworkElement progressHairline = null;
             if (progress > 0)
             {
-                byte a = (wrong || launched) ? (byte)195 : (byte)128;
+                byte a = (wrong || launched) ? (byte)195 : (byte)(p.IsLight ? 148 : 128);
                 var fill = new Border {
                     Height = 1.5,
                     Background = UI.Alpha(stripHex, a),
@@ -356,23 +374,23 @@ namespace HD2Call
 
             var contentRows = UI.Rows(new double[] { 40, 1, 0, 1, 30 },
                 UI.Margin(header, 14, 0, 14, 0),
-                UI.Divider("#12FFFFFF"),
+                UI.Divider(p.BorderDivider),
                 UI.Margin(list, 0, 6, 0, 6),
-                UI.Divider("#0FFFFFFF"),
+                UI.Divider(p.BorderOverlayFooter),
                 UI.Margin(footer, 14, 0, 14, 0));
 
             var layered = new Grid();
-            layered.Children.Add(UI.SpecularTopLine(12));
+            layered.Children.Add(UI.SpecularTopLine(12, p));
             if (progressHairline != null) layered.Children.Add(progressHairline);
             layered.Children.Add(contentRows);
 
             Brush bgBrush = acrylicActive
-                ? UI.Grad(UI.GlassOverlayTop, UI.GlassOverlayBottom)
-                : UI.Grad(UI.FallbackOverlayTop, UI.FallbackOverlayBottom);
-            Brush rimBrush = wrong ? UI.Alpha(UI.Red, 128)
-                : launched ? UI.Alpha(UI.Mint, 128)
-                : completed ? UI.B("#38FFFFFF")
-                : UI.B("#24FFFFFF");
+                ? UI.Grad(p.GlassOverlayTop, p.GlassOverlayBottom)
+                : UI.Grad(p.FallbackOverlayTop, p.FallbackOverlayBottom);
+            Brush rimBrush = wrong ? UI.Alpha(p.InkRed, p.RedBorderAlpha)
+                : launched ? UI.Alpha(p.InkMint, p.MintBorderAlpha)
+                : completed ? UI.B(p.BorderFocus)
+                : UI.B(p.BorderOverlay);
 
             return new Border {
                 Child = layered,
@@ -451,13 +469,14 @@ namespace HD2Call
 
         internal void Present(Library lib, string code, bool wrong, bool practice)
         {
-            PresentAt(lib, code, wrong, practice, Desktop.Monitor().Work);
+            PresentAt(lib, code, wrong, practice, Desktop.Monitor(lib.Settings.OverlayMonitor).Work);
         }
 
         internal void PresentAt(Library lib, string code, bool wrong, bool practice, Desktop.Rect bounds)
         {
             ++revision;
             IntPtr handle = new WindowInteropHelper(this).EnsureHandle();
+            EnsureBackdropPreset(lib.Settings.GlassPreset);
             double scaleX, scaleY;
             ResolveScale(handle, bounds, out scaleX, out scaleY);
             double w = (bounds.R - bounds.L) / scaleX - 36;
@@ -530,7 +549,7 @@ namespace HD2Call
 
         internal void Confirm(Library lib, Entry match, bool practice)
         {
-            ConfirmAt(lib, match, practice, Desktop.Monitor().Work);
+            ConfirmAt(lib, match, practice, Desktop.Monitor(lib.Settings.OverlayMonitor).Work);
         }
 
         internal void ConfirmAt(Library lib, Entry match, bool practice, Desktop.Rect bounds)
@@ -540,6 +559,7 @@ namespace HD2Call
             lastCode = ""; openGroup = null; lastProgress = 1.0;
             dismissing = true;
             IntPtr handle = new WindowInteropHelper(this).EnsureHandle();
+            EnsureBackdropPreset(lib.Settings.GlassPreset);
             double scaleX, scaleY;
             ResolveScale(handle, bounds, out scaleX, out scaleY);
             double w = (bounds.R - bounds.L) / scaleX - 36;

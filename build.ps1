@@ -15,7 +15,7 @@ $versionChecks = @{
     'src\Preferences.cs'   = ('\?\s*\([^\r\n]*\)\s*:\s*"v{0}"' -f $shortVersion)
     'packaging\make.ps1'   = "-out\s+dist\\HD2Call-$shortVersion\.msi\s"
     'packaging\verify.ps1' = ('(?m)^\$version = ''{0}''\s*$' -f $shortVersion)
-    'README.md'           = "\[HD2Call-$shortVersion\.msi\]\(dist/HD2Call-$shortVersion\.msi\)"
+    'README.md'           = "\[HD2Call-$shortVersion\.msi\]\(https://github\.com/fask999/HD2Call/releases/download/v$shortVersion/HD2Call-$shortVersion\.msi\)"
 }
 foreach ($file in $versionChecks.Keys) {
     $content = Get-Content -Raw -Encoding UTF8 -LiteralPath $file

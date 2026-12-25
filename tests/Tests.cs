@@ -1138,8 +1138,8 @@ namespace HD2Call
             editor.UpdateLayout();
             var list=Find<ComboBox>(editor).ToList();
             Assert(list.Count==2,"category and type pickers");
-            var type=list.First(c=>c.Items.Count==6);
-            foreach(int i in new[]{1,2,3,4,5,0,5,4,3,0})
+            var type=list.First(c=>c.Items.Count==Rules.Kinds.Length);
+            foreach(int i in new[]{1,2,3,4,5,6,7,0,7,6,5,4,3,0})
             {
                 type.SelectedIndex=i;
                 editor.UpdateLayout();
@@ -1231,8 +1231,8 @@ namespace HD2Call
             string origTarget=existingApp.Target;
             var editSheet=new Editor(editCheckLib,null,existingApp) { WindowStartupLocation=WindowStartupLocation.Manual, Left=-8000, Top=-8000, ShowActivated=false };
             editSheet.Show();editSheet.UpdateLayout();
-            var editType=Find<ComboBox>(editSheet).First(c=>c.Items.Count==6);
-            editType.SelectedIndex=5;editSheet.UpdateLayout();
+            var editType=Find<ComboBox>(editSheet).First(c=>c.Items.Count==Rules.Kinds.Length);
+            editType.SelectedIndex=Array.IndexOf(Rules.Kinds,"system");editSheet.UpdateLayout();
             Assert(Find<TextBox>(editSheet).First().Text==origName,"editing existing non-system entry preserves name on type switch");
             editType.SelectedIndex=0;editSheet.UpdateLayout();
             Assert(Find<TextBox>(editSheet).Any(t=>t.Text==origTarget),"switching operation type preserves target draft");
@@ -1246,7 +1246,7 @@ namespace HD2Call
             var scannedSheet=new Editor(working.Copy(),null,null,new FoundApp { Name="自定义应用", Path=exe, Kind="app" })
                 { WindowStartupLocation=WindowStartupLocation.Manual, Left=-8000, Top=-8000, ShowActivated=false };
             scannedSheet.Show();scannedSheet.UpdateLayout();
-            Find<ComboBox>(scannedSheet).First(c=>c.Items.Count==6).SelectedIndex=5;
+            Find<ComboBox>(scannedSheet).First(c=>c.Items.Count==Rules.Kinds.Length).SelectedIndex=Array.IndexOf(Rules.Kinds,"system");
             scannedSheet.UpdateLayout();
             Assert(Find<TextBox>(scannedSheet).First().Text=="自定义应用","scanned app preserves name on type switch");
             scannedSheet.Close();
@@ -1438,7 +1438,7 @@ namespace HD2Call
             Snapshot(new Editor(lib.Copy(),null),"new-entry");
             Snapshot(new Editor(lib,null,lib.Entries[0]),"editor");
             Snapshot(new GroupEditor(lib,lib.Groups[0]),"category");
-            Snapshot(new SettingsSheet(lib.Settings),"settings");
+            Snapshot(new SettingsSheet(lib.Settings,lib),"settings");
             Snapshot(new PracticeSheet(lib.Settings,lib),"practice");
             Snapshot(new NoticeSheet("执行失败","找不到目标文件，请检查路径是否已被移动或删除。","知道了",true),"notice");
             var menu=SnapshotHud(lib,"","overlay");
@@ -1486,8 +1486,515 @@ namespace HD2Call
             Assert(!Find<TextBlock>(expanded).Any(t=>t.Text=="练习"),"normal expanded overlay omits practice badge");
             CheckSuggestions(lib);
             CheckForm(lib);
+            CheckPhase2UI(lib);
             CheckOverlay(lib);
             app.Shutdown();
+        }
+        static void CheckPhase2UI(Library lib)
+        {
+            // 1. Glass preset roundtrip + Overlay.Layout across smoke/clear/frost + dynamic direction hints.
+            foreach (string preset in Rules.GlassPresets)
+            {
+                UI.ApplyGlassPreset(preset, Application.Current);
+                Assert(UI.CurrentGlassPreset == preset, "ApplyGlassPreset activates " + preset);
+                var pLib = lib.Copy();
+                pLib.Settings.GlassPreset = preset;
+                pLib.Settings.DirectionKeys = preset == "smoke" ? "wasd" : preset == "clear" ? "arrows" : "both";
+                var hud = Overlay.Layout(pLib, "", false, 1244, 646, false);
+                hud.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Assert(hud.DesiredSize.Width > 180 && hud.DesiredSize.Height > 120, "Overlay.Layout valid for " + preset);
+                var texts = Find<TextBlock>(hud).Select(t => t.Text).ToList();
+                string expectedHint = preset == "smoke" ? "WASD 输入" : preset == "clear" ? "方向键输入" : "WASD / 方向键";
+                Assert(texts.Contains(expectedHint), "Overlay footer shows direction hint for " + pLib.Settings.DirectionKeys);
+                var expandedHud = Overlay.Layout(pLib, "WD", false, 1244, 646, false);
+                expandedHud.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                Assert(expandedHud.DesiredSize.Height > 80, "Expanded Overlay.Layout valid for " + preset);
+            }
+            var smokeHud = (Border)Overlay.Layout(new Library { Groups = lib.Groups, Entries = lib.Entries, Settings = new Preferences { GlassPreset = "smoke" } }, "", false, 1244, 646, false);
+            var frostHud = (Border)Overlay.Layout(new Library { Groups = lib.Groups, Entries = lib.Entries, Settings = new Preferences { GlassPreset = "frost" } }, "", false, 1244, 646, false);
+            Assert(!Equals(((LinearGradientBrush)smokeHud.Background).GradientStops[0].Color, ((LinearGradientBrush)frostHud.Background).GradientStops[0].Color),
+                "frost and smoke overlays use distinct glass backdrops");
+            UI.ApplyGlassPreset("smoke", Application.Current);
+
+            // 2. SettingsSheet 3 tabs, zero scrollbar, roundtrip of direction/monitor/glass/toggle/process blacklist.
+            var prefsLib = lib.Copy();
+            bool? settingsResult = RunModalTest(new SettingsSheet(prefsLib.Settings, prefsLib), delegate(Window w) {
+                var settings = (SettingsSheet)w;
+                var settingsScroll = Find<ScrollViewer>(settings).First(s => s.VerticalScrollBarVisibility == ScrollBarVisibility.Auto);
+                for (int tab = 0; tab < 3; tab++)
+                {
+                    settings.SelectTab(tab);
+                    settings.UpdateLayout();
+                    if (SystemParameters.WorkArea.Height >= 760)
+                        Assert(settingsScroll.ComputedVerticalScrollBarVisibility == Visibility.Collapsed &&
+                            settingsScroll.ExtentHeight <= settingsScroll.ViewportHeight + 1,
+                            "SettingsSheet tab " + tab + " fits without scrollbar");
+                }
+                settings.SelectTab(0); settings.UpdateLayout();
+                FindButton(settings, "方向键位 WASD 与方向键").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var toggleWinBox = Find<CheckBox>(settings).First(c => Equals(c.Content, "前台重复呼叫时最小化窗口"));
+                toggleWinBox.IsChecked = false;
+                var cap = Find<KeyCapture>(settings).First();
+                cap.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(cap), 0, Key.Up) { RoutedEvent = UIElement.PreviewKeyDownEvent });
+                Assert(cap.Trigger == 0 && cap.Text.Contains("方向键"), "KeyCapture rejects arrow trigger in both mode");
+                cap.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(cap), 0, Key.Escape) { RoutedEvent = UIElement.PreviewKeyDownEvent });
+                Assert(settings.IsVisible, "Esc inside KeyCapture keeps SettingsSheet open");
+                FindButton(settings, "右 Ctrl").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                settings.SelectTab(1); settings.UpdateLayout();
+                var monitorCombo = Find<ComboBox>(settings).First(c => c.Items.Cast<string>().Contains("鼠标所在屏"));
+                monitorCombo.SelectedIndex = 1;
+                FindButton(settings, "毛玻璃质感 浅霜").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                settings.SelectTab(2); settings.UpdateLayout();
+                var procBox = Find<TextBox>(settings).First(t => System.Windows.Automation.AutomationProperties.GetName(t) == "进程名称");
+                procBox.Text = "MSTSC";
+                Find<Button>(settings).First(b => Equals(b.Content, "添加")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                settings.UpdateLayout();
+                Assert(Find<TextBlock>(settings).Any(t => t.Text == "mstsc.exe"), "process blacklist adds normalized exe");
+                FindButton(settings, "保存设置").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (settings.IsVisible)
+                    throw new Exception("SettingsSheet Save stayed open: " + String.Join(" | ", Find<TextBlock>(settings).Select(t => t.Text).Where(s => !String.IsNullOrEmpty(s)).Take(25)));
+            });
+            Assert(settingsResult == true && prefsLib.Settings.DirectionKeys == "both" && !prefsLib.Settings.ToggleExistingWindow &&
+                prefsLib.Settings.OverlayMonitor == "cursor" && prefsLib.Settings.GlassPreset == "frost" &&
+                prefsLib.Settings.Trigger == 163 && prefsLib.Settings.PauseProcesses.Contains("mstsc.exe"),
+                "SettingsSheet roundtrips all v1.4.0 preferences");
+
+            // 3. Editor: app advanced fields auto-expand & save, script entry, combo builder, arrow recording in SequenceBox.
+            var edLib = lib.Copy();
+            edLib.Settings.DirectionKeys = "both";
+            edLib.Entries[0].Arguments = "--safe";
+            edLib.Entries[0].WorkingDir = Path.GetTempPath();
+            edLib.Entries[0].NewInstance = true;
+            var appEd = new Editor(edLib, null, edLib.Entries[0]) {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -8000, Top = -8000, ShowActivated = false
+            };
+            appEd.Show(); appEd.UpdateLayout();
+            Assert(Find<TextBox>(appEd).Any(t => t.Text == "--safe") && Find<CheckBox>(appEd).Any(c => Equals(c.Content, "每次启动新实例") && c.IsChecked == true),
+                "Editor auto-expands app advanced options when populated");
+            var seqPad = Find<Border>(Find<SequenceBox>(appEd).First()).First(b => b.Focusable);
+            int beforeLen = Find<SequenceBox>(appEd).First().Suffix.Length;
+            seqPad.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(seqPad), 0, Key.Up) { RoutedEvent = UIElement.PreviewKeyDownEvent });
+            Assert(Find<SequenceBox>(appEd).First().Suffix.Length == beforeLen + 1 && Find<SequenceBox>(appEd).First().Suffix.EndsWith("W"),
+                "SequenceBox records arrow Up as W in both mode");
+            appEd.Close();
+
+            var scriptLib = lib.Copy();
+            bool? scriptResult = RunModalTest(new Editor(scriptLib, scriptLib.Groups[0].Id), delegate(Window w) {
+                var scriptEd = (Editor)w;
+                Find<TextBox>(scriptEd).First().Text = "测试脚本";
+                var sSeq = Find<SequenceBox>(scriptEd).First(); sSeq.Suffix = "DDD"; sSeq.Update();
+                var kindCombo = Find<ComboBox>(scriptEd).First(c => c.Items.Count == Rules.Kinds.Length);
+                kindCombo.SelectedIndex = Array.IndexOf(Rules.Kinds, "script");
+                scriptEd.UpdateLayout();
+                var shellCombo = Find<ComboBox>(scriptEd).First(c => c.Items.Count == Rules.ScriptShells.Length);
+                shellCombo.SelectedIndex = 1;
+                var silentChk = Find<CheckBox>(scriptEd).First(c => Equals(c.Content, "静默后台运行（不显示终端窗口）"));
+                silentChk.IsChecked = false;
+                var cmdBox = Find<TextBox>(scriptEd).First(t => t.FontFamily == UI.MonoFont);
+                cmdBox.Text = "echo ok";
+                FindButton(scriptEd, "保存战备").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (scriptEd.IsVisible)
+                    throw new Exception("scriptEd Save stayed open: " + String.Join(" | ", Find<TextBlock>(scriptEd).Select(t => t.Text).Where(s => !String.IsNullOrEmpty(s)).Take(25)));
+            });
+            var savedScript = scriptLib.Entries.FirstOrDefault(e => e.Name == "测试脚本");
+            Assert(scriptResult == true && savedScript != null && savedScript.Kind == "script" && savedScript.ScriptShell == "cmd" && !savedScript.Silent && savedScript.Target == "echo ok",
+                "Editor creates script entry with shell/silent/target");
+
+            bool? comboResult = RunModalTest(new Editor(scriptLib, scriptLib.Groups[0].Id), delegate(Window w) {
+                var comboEd = (Editor)w;
+                Find<TextBox>(comboEd).First().Text = "测试组合";
+                var cSeq = Find<SequenceBox>(comboEd).First(); cSeq.Suffix = "DDA"; cSeq.Update();
+                var comboKind = Find<ComboBox>(comboEd).First(c => c.Items.Count == Rules.Kinds.Length);
+                comboKind.SelectedIndex = Array.IndexOf(Rules.Kinds, "combo");
+                comboEd.UpdateLayout();
+                var addStepBtn = Find<Button>(comboEd).First(b => Equals(b.Content, "+ 添加"));
+                addStepBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                comboEd.UpdateLayout();
+                var picker = Find<ComboBox>(comboEd).First(c => c != comboKind && c.Items.Count >= 2 && c.Items.Count != scriptLib.Groups.Count);
+                if (picker.Items.Count > 1) picker.SelectedIndex = 1;
+                addStepBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                comboEd.UpdateLayout();
+                FindButton(comboEd, "保存战备").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (comboEd.IsVisible)
+                    throw new Exception("comboEd Save stayed open: " + String.Join(" | ", Find<TextBlock>(comboEd).Select(t => t.Text).Where(s => !String.IsNullOrEmpty(s)).Take(25)));
+            });
+            var savedCombo = scriptLib.Entries.FirstOrDefault(e => e.Name == "测试组合");
+            Assert(comboResult == true && savedCombo != null && savedCombo.Kind == "combo" && Rules.ParseComboSteps(savedCombo.Target).Count == 2,
+                "Editor creates combo entry with two ordered steps");
+
+            // 4. ScanSheet multi-select batch add state.
+            ScanSheet batchScan = new ScanSheet(lib.Copy());
+            bool? batchResult = RunModalTest(batchScan, delegate(Window w) {
+                for (int wait = 0; wait < 60 && Find<Button>(batchScan).Count(b => Equals(b.Tag, "batch-check")) < 2; wait++)
+                    Pump(50);
+                var checks = Find<Button>(batchScan).Where(b => Equals(b.Tag, "batch-check")).Take(2).ToList();
+                if (checks.Count >= 2)
+                {
+                    checks[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    checks[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    batchScan.UpdateLayout();
+                    Assert(Find<TextBlock>(batchScan).Any(t => t.Text == "已选 2 项"), "ScanSheet batch bar reflects 2 checked apps");
+                    Assert(batchScan.Selection == null, "toggling batch checkbox does not hijack single-select");
+                    Find<Button>(batchScan).First(b => Equals(b.Content, "批量添加 (2)")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                else batchScan.Close();
+            });
+            if (batchResult == true)
+                Assert(batchScan.BatchSelection != null && batchScan.BatchSelection.Count == 2 && !String.IsNullOrEmpty(batchScan.BatchGroupId),
+                    "ScanSheet returns BatchSelection and BatchGroupId");
+
+            // 5. PracticeSheet arrows mode renders arrow-only tiles and hint.
+            var pArrow = new Preferences { Trigger = 165, Mode = "hold", DirectionKeys = "arrows" };
+            var pracArrow = new PracticeSheet(pArrow, lib) {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -8000, Top = -8000, ShowActivated = false
+            };
+            pracArrow.Show(); pracArrow.UpdateLayout();
+            Assert(Find<TextBlock>(pracArrow).Any(t => t.Text.Contains("用 方向键 选择分类")), "PracticeSheet reflects arrows direction mode");
+            pracArrow.Close();
+        }
+        static bool? RunModalTest(Window w, Action<Window> interact)
+        {
+            w.WindowStartupLocation = WindowStartupLocation.Manual;
+            w.Left = -8000; w.Top = -8000;
+            w.ShowInTaskbar = false; w.ShowActivated = false;
+            Exception captured = null;
+            w.Loaded += delegate {
+                w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate {
+                    try { interact(w); }
+                    catch (Exception ex) { captured = ex; }
+                    finally { if (w.IsVisible) try { w.Close(); } catch { } }
+                }));
+            };
+            bool? res = w.ShowDialog();
+            if (captured != null) throw captured;
+            return res;
+        }
+        static void TestDirectionModes()
+        {
+            Assert(Keys.Direction('W') == 'W' && Keys.Direction(38) == '\0', "default Direction stays WASD-only");
+            Assert(Keys.Direction('W', "wasd") == 'W' && Keys.Direction(38, "wasd") == '\0', "wasd mode ignores arrows");
+            Assert(Keys.Direction(38, "arrows") == 'W' && Keys.Direction(37, "arrows") == 'A' &&
+                Keys.Direction(40, "arrows") == 'S' && Keys.Direction(39, "arrows") == 'D' &&
+                Keys.Direction('W', "arrows") == '\0', "arrows mode maps arrows and ignores WASD");
+            Assert(Keys.Direction('W', "both") == 'W' && Keys.Direction(38, "both") == 'W' &&
+                Keys.Direction('D', "both") == 'D' && Keys.Direction(39, "both") == 'D', "both mode maps WASD and arrows");
+            Assert(Keys.Direction('Q', "both") == '\0', "non-direction returns null char");
+            Assert(!Keys.ValidTrigger('W', "wasd") && Keys.ValidTrigger(38, "wasd"), "wasd forbids WASD trigger only");
+            Assert(!Keys.ValidTrigger(38, "arrows") && Keys.ValidTrigger('W', "arrows"), "arrows forbids arrow trigger only");
+            Assert(!Keys.ValidTrigger('W', "both") && !Keys.ValidTrigger(38, "both") && Keys.ValidTrigger(165, "both"), "both forbids WASD and arrow triggers");
+
+            // CallEngine with arrows mode: arrows navigate, WASD cancels.
+            var lib = Library.Starter();
+            lib.Settings.Mode = "tap";
+            lib.Settings.DirectionKeys = "arrows";
+            var arrowEngine = new CallEngine(lib);
+            arrowEngine.Handle(165, true, 1, 4, false); arrowEngine.Handle(165, false, 2, 0, false);
+            int[] wdsss = { 38, 39, 40, 40, 40 };
+            for (int i = 0; i < wdsss.Length; i++)
+            {
+                Assert(arrowEngine.Handle(wdsss[i], true, 10 + i * 2, 0, false), "arrow direction consumed " + wdsss[i]);
+                if (i < wdsss.Length - 1) arrowEngine.Handle(wdsss[i], false, 11 + i * 2, 0, false);
+            }
+            Assert(arrowEngine.Result == lib.Entries[0] && !arrowEngine.Active, "arrows mode executes WDSSS");
+            arrowEngine.Handle(40, false, 30, 0, false);
+            arrowEngine.Handle(165, true, 40, 4, false); arrowEngine.Handle(165, false, 41, 0, false);
+            Assert(arrowEngine.Handle('W', true, 42, 0, false) && !arrowEngine.Active && arrowEngine.Result == null,
+                "WASD cancels call when DirectionKeys is arrows");
+            arrowEngine.Handle('W', false, 43, 0, false);
+
+            // CallEngine with both mode: mixed WASD + arrow keys match entry.
+            lib.Settings.DirectionKeys = "both";
+            arrowEngine.Reset(lib);
+            arrowEngine.Handle(165, true, 100, 4, false); arrowEngine.Handle(165, false, 101, 0, false);
+            int[] mixed = { 38, 'D', 40, 'S', 40 };
+            for (int i = 0; i < mixed.Length; i++)
+            {
+                arrowEngine.Handle(mixed[i], true, 110 + i * 2, 0, false);
+                if (i < mixed.Length - 1) arrowEngine.Handle(mixed[i], false, 111 + i * 2, 0, false);
+            }
+            Assert(arrowEngine.Result == lib.Entries[0] && !arrowEngine.Active, "both mode mixes WASD and arrows");
+            arrowEngine.Handle(40, false, 130, 0, false);
+        }
+        static void TestV140ModelAndStore()
+        {
+            // Legacy JSON missing all v1.4.0 fields loads with safe defaults.
+            string legacyJson = "{\"Groups\":[{\"Id\":\"g1\",\"Name\":\"工具\",\"Color\":\"#8BA5C7\",\"Prefix\":\"WD\"}]," +
+                "\"Entries\":[{\"Id\":\"e1\",\"Name\":\"记事本\",\"Group\":\"g1\",\"Code\":\"WDW\",\"Kind\":\"app\",\"Target\":\"C:\\\\Windows\\\\System32\\\\notepad.exe\"}]," +
+                "\"Settings\":{\"Trigger\":165,\"Modifiers\":0,\"Mode\":\"hold\",\"Animation\":\"fade\",\"PauseInFullScreen\":true}}";
+            string tempDir = Path.GetFullPath("build/v140-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string legacyPath = Path.Combine(tempDir, "legacy.json");
+            string exportPath = Path.Combine(tempDir, "export.json");
+            try
+            {
+                File.WriteAllText(legacyPath, legacyJson);
+                var legacy = Store.Load(legacyPath);
+                Assert(legacy.Settings.ToggleExistingWindow && legacy.Settings.DirectionKeys == "wasd" &&
+                    legacy.Settings.OverlayMonitor == "foreground" && legacy.Settings.GlassPreset == "smoke" &&
+                    legacy.Settings.PauseProcesses != null && legacy.Settings.PauseProcesses.Count == 0,
+                    "legacy JSON gets v1.4.0 preference defaults");
+                Assert(legacy.Entries[0].Arguments == "" && legacy.Entries[0].WorkingDir == "" &&
+                    !legacy.Entries[0].NewInstance && legacy.Entries[0].ScriptShell == "powershell" &&
+                    legacy.Entries[0].Silent, "legacy JSON gets v1.4.0 entry defaults");
+
+                // Null v1.4.0 fields normalize safely.
+                string nullJson = legacyJson.Replace("\"PauseInFullScreen\":true",
+                    "\"PauseInFullScreen\":true,\"DirectionKeys\":null,\"OverlayMonitor\":null,\"GlassPreset\":null,\"PauseProcesses\":null");
+                var fromNull = Store.Decode(nullJson);
+                Rules.Validate(fromNull);
+                Assert(fromNull.Settings.DirectionKeys == "wasd" && fromNull.Settings.OverlayMonitor == "foreground" &&
+                    fromNull.Settings.GlassPreset == "smoke" && fromNull.Settings.PauseProcesses.Count == 0,
+                    "null v1.4.0 fields normalize cleanly");
+
+                // Normalizer checks.
+                Assert(Rules.NormalizeDirectionKeys("invalid") == "wasd" && Rules.NormalizeDirectionKeys("both") == "both", "normalize DirectionKeys");
+                Assert(Rules.NormalizeOverlayMonitor("invalid") == "foreground" && Rules.NormalizeOverlayMonitor("cursor") == "cursor", "normalize OverlayMonitor");
+                Assert(Rules.NormalizeGlassPreset("invalid") == "smoke" && Rules.NormalizeGlassPreset("frost") == "frost", "normalize GlassPreset");
+                Assert(Rules.NormalizeScriptShell("bash") == "powershell" && Rules.NormalizeScriptShell("cmd") == "cmd", "normalize ScriptShell");
+                Assert(Rules.NormalizeProcessName("  Notepad  ") == "notepad.exe" &&
+                    Rules.NormalizeProcessName("\"C:\\Windows\\System32\\MSTSC.EXE\"") == "mstsc.exe" &&
+                    Rules.NormalizeProcessName("League of Legends") == "league of legends.exe" &&
+                    Rules.NormalizeProcessName("   ") == "", "normalize process name");
+
+                // Full roundtrip with all v1.4.0 fields + Export/Import.
+                var rich = Library.Starter();
+                rich.Settings.ToggleExistingWindow = false;
+                rich.Settings.DirectionKeys = "both";
+                rich.Settings.OverlayMonitor = "cursor";
+                rich.Settings.GlassPreset = "clear";
+                rich.Settings.PauseProcesses = new List<string> { "mstsc.exe", "League of Legends.exe" };
+                rich.Entries[0].Arguments = "--new-window";
+                rich.Entries[0].WorkingDir = Path.GetTempPath();
+                rich.Entries[0].NewInstance = true;
+                var scriptEntry = new Entry {
+                    Group = rich.Groups[0].Id, Name = "脚本测试", Kind = "script",
+                    Target = "Write-Output ok", Code = "WDDD", ScriptShell = "cmd", Silent = false
+                };
+                rich.Entries.Add(scriptEntry);
+                Store.Export(rich, exportPath);
+                Assert(File.Exists(exportPath) && !File.Exists(exportPath + ".bak"), "Export writes file without .bak");
+                var imported = Store.Import(exportPath);
+                Assert(!imported.Settings.ToggleExistingWindow && imported.Settings.DirectionKeys == "both" &&
+                    imported.Settings.OverlayMonitor == "cursor" && imported.Settings.GlassPreset == "clear" &&
+                    imported.Settings.PauseProcesses.SequenceEqual(new[] { "mstsc.exe", "league of legends.exe" }),
+                    "Export/Import roundtrips v1.4.0 preferences");
+                var impScript = imported.Entries.First(e => e.Id == scriptEntry.Id);
+                Assert(imported.Entries[0].Arguments == "--new-window" && imported.Entries[0].NewInstance &&
+                    impScript.ScriptShell == "cmd" && !impScript.Silent, "Export/Import roundtrips v1.4.0 entry fields");
+
+                // Import rejects missing, corrupt, and invalid configs with Chinese errors.
+                bool failed = false;
+                try { Store.Import(Path.Combine(tempDir, "missing.json")); }
+                catch (FileNotFoundException ex) { failed = ex.Message.Contains("找不到"); }
+                Assert(failed, "Import missing file throws Chinese error");
+
+                string corruptPath = Path.Combine(tempDir, "corrupt.json");
+                File.WriteAllText(corruptPath, "{not-json");
+                failed = false;
+                try { Store.Import(corruptPath); }
+                catch (InvalidDataException ex) { failed = ex.Message.Length > 0; }
+                Assert(failed, "Import corrupt JSON throws InvalidDataException");
+
+                // Invalid preference values rejected by Rules.Validate.
+                foreach (Action<Library> mutate in new Action<Library>[] {
+                    l => l.Settings.DirectionKeys = "diagonal",
+                    l => l.Settings.OverlayMonitor = "monitor9",
+                    l => l.Settings.GlassPreset = "opaque",
+                    l => l.Settings.PauseProcesses.Add("   "),
+                    l => { l.Settings.DirectionKeys = "arrows"; l.Settings.Trigger = 38; },
+                    l => l.Entries.Add(new Entry { Group = l.Groups[0].Id, Name = "坏脚本", Kind = "script", Target = "echo 1", Code = "WDDW", ScriptShell = "bash" })
+                })
+                {
+                    var bad = Library.Starter();
+                    mutate(bad);
+                    bool rejected = false;
+                    try { Rules.Validate(bad); } catch (InvalidDataException) { rejected = true; }
+                    Assert(rejected, "Rules.Validate rejects invalid v1.4.0 config");
+                }
+            }
+            finally { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
+        }
+        static void TestCombosAndReorder()
+        {
+            var lib = Library.Starter();
+            string g0 = lib.Groups[0].Id, g1 = lib.Groups[1].Id, g2 = lib.Groups[2].Id;
+            var e1 = lib.Entries[0];
+            var e2 = lib.Entries[1];
+            var cA = new Entry { Id = "cA", Group = g0, Name = "组合A", Kind = "combo", Target = Rules.FormatComboSteps(new[] { e1.Id, e2.Id, e1.Id }), Code = "WDDW" };
+            var cB = new Entry { Id = "cB", Group = g0, Name = "组合B", Kind = "combo", Target = "cA", Code = "WDDA" };
+            var cC = new Entry { Id = "cC", Group = g0, Name = "组合C", Kind = "combo", Target = "cB", Code = "WDDS" };
+            lib.Entries.AddRange(new[] { cA, cB, cC });
+            Assert(Rules.ValidateCombo(lib.Entries, cA.Id, cA.Target) == null, "valid combo allowing repeated non-cyclic step");
+            Assert(Rules.ValidateCombo(lib.Entries, cC.Id, cC.Target) == null, "valid 3-level nested combo");
+            Rules.Validate(lib);
+            Assert(Rules.ValidateCombo(lib.Entries, cA.Id, "") != null, "empty combo rejected");
+            Assert(Rules.ValidateCombo(lib.Entries, cA.Id, "missing-id") != null, "missing step rejected");
+            Assert(Rules.ValidateCombo(lib.Entries, cA.Id, "cA") != null, "self-reference rejected");
+            Assert(Rules.ValidateCombo(lib.Entries, cA.Id, "cB") != null, "2-node cycle A->B->A rejected");
+            Assert(Rules.ValidateCombo(lib.Entries, cA.Id, "cC") != null, "3-node cycle A->C->B->A rejected");
+
+            // FindCombosReferencing + RemoveEntryCleaningCombos (partial + cascading empty removal).
+            Assert(lib.FindCombosReferencing(e1.Id).Select(e => e.Id).SequenceEqual(new[] { "cA" }), "FindCombosReferencing finds direct combo");
+            var onlyOne = new Entry { Id = "only", Group = g0, Name = "单独", Kind = "system", Target = "mute", Code = "WDDD" };
+            var wrap1 = new Entry { Id = "w1", Group = g0, Name = "单步1", Kind = "combo", Target = "only", Code = "WDAS" };
+            var wrap2 = new Entry { Id = "w2", Group = g0, Name = "单步2", Kind = "combo", Target = "w1", Code = "WDAA" };
+            lib.Entries.AddRange(new[] { onlyOne, wrap1, wrap2 });
+            int touched = lib.RemoveEntryCleaningCombos(onlyOne.Id);
+            Assert(touched == 2 && !lib.Entries.Any(e => e.Id == "w1" || e.Id == "w2"), "empty combos cascade-removed");
+            touched = lib.RemoveEntryCleaningCombos(e1.Id);
+            Assert(touched == 1 && cA.Target == e2.Id, "partial combo keeps remaining steps");
+            Rules.Validate(lib);
+
+            // ReorderGroup
+            var r = Library.Starter();
+            g0 = r.Groups[0].Id; g1 = r.Groups[1].Id; g2 = r.Groups[2].Id;
+            Assert(!r.ReorderGroup(g0, g1, false), "ReorderGroup no-op returns false");
+            Assert(r.ReorderGroup(g0, g2, true) && r.Groups.Select(g => g.Id).SequenceEqual(new[] { g1, g2, g0 }), "ReorderGroup insertAfter last");
+            Assert(r.ReorderGroup(g0, g1, false) && r.Groups.Select(g => g.Id).SequenceEqual(new[] { g0, g1, g2 }), "ReorderGroup insertBefore first");
+
+            // ReorderEntry (same group, interleaved, no-op, cross-group rejected)
+            var a = r.Entries.Where(e => e.Group == g0).ToList();
+            var other = r.Entries.First(e => e.Group == g1);
+            r.Entries.Insert(r.Entries.IndexOf(a[0]) + 1, other);
+            Assert(!r.ReorderEntry(a[0].Id, other.Id, false), "cross-group ReorderEntry rejected");
+            Assert(!r.ReorderEntry(a[0].Id, a[1].Id, false), "interleaved no-op ReorderEntry returns false");
+            Assert(r.ReorderEntry(a[0].Id, a[2].Id, true), "ReorderEntry moves first after last");
+            Assert(r.Entries.Where(e => e.Group == g0).Select(e => e.Id).SequenceEqual(new[] { a[1].Id, a[2].Id, a[0].Id }),
+                "ReorderEntry intra-group order updated");
+            Assert(r.ReorderEntry(a[0].Id, a[1].Id, false) &&
+                r.Entries.Where(e => e.Group == g0).Select(e => e.Id).SequenceEqual(new[] { a[0].Id, a[1].Id, a[2].Id }),
+                "ReorderEntry moves back before first");
+        }
+        static void TestProcessPauseAndMonitors()
+        {
+            var set = KeyboardService.BuildProcessSet(new[] { "MSTSC", "C:\\Games\\Foo.exe" });
+            Assert(KeyboardService.MatchBlockedProcess(set, "mstsc.exe") == "mstsc.exe", "process blacklist matches normalized name");
+            Assert(KeyboardService.MatchBlockedProcess(set, "foo.exe") == "foo.exe", "process blacklist matches path-normalized entry");
+            Assert(KeyboardService.MatchBlockedProcess(set, "notepad.exe") == "", "unlisted process not blocked");
+            Assert(KeyboardService.ComputeListeningState(false, false, false, false, "mstsc.exe", false, false) == ListeningState.PausedProcess,
+                "blocked process maps to PausedProcess");
+            Assert(KeyboardService.ComputeListeningState(false, true, false, false, "mstsc.exe", false, false) == ListeningState.PausedManual,
+                "manual pause takes precedence over PausedProcess");
+
+            var lib = Library.Starter();
+            lib.Settings.PauseInFullScreen = false;
+            lib.Settings.PauseProcesses = new List<string> { "mstsc.exe" };
+            var observed = new List<ListeningState>();
+            using (var service = new KeyboardService(lib, delegate { }, false))
+            {
+                service.StateChanged = delegate(ListeningState st, long gap) { observed.Add(st); };
+                service.UpdateBlockedProcess("MSTSC.exe");
+                Pump(40);
+                Assert(service.CurrentState() == ListeningState.PausedProcess && service.BlockedProcessName == "mstsc.exe",
+                    "KeyboardService enters PausedProcess");
+                service.UpdateBlockedProcess("notepad.exe");
+                Pump(40);
+                Assert(service.CurrentState() == ListeningState.Ready && service.BlockedProcessName == "",
+                    "KeyboardService leaves PausedProcess");
+            }
+
+            var running = Desktop.RunningProcessNames();
+            Assert(running != null && running.Count > 0, "RunningProcessNames returns desktop processes");
+            Assert(!running.Contains("svchost.exe", StringComparer.OrdinalIgnoreCase) &&
+                !running.Contains("Idle.exe", StringComparer.OrdinalIgnoreCase) &&
+                !running.Contains("System.exe", StringComparer.OrdinalIgnoreCase),
+                "RunningProcessNames excludes common noise");
+            Assert(running.SequenceEqual(running.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.OrdinalIgnoreCase)),
+                "RunningProcessNames is sorted and distinct");
+            string fg = Desktop.ForegroundProcessName();
+            Assert(fg != null, "ForegroundProcessName never returns null");
+
+            foreach (string mode in new[] { "foreground", "cursor", "primary" })
+            {
+                var mon = Desktop.Monitor(mode);
+                Assert(mon.Bounds.R > mon.Bounds.L && mon.Bounds.B > mon.Bounds.T &&
+                    mon.Work.R > mon.Work.L && mon.Work.B > mon.Work.T,
+                    "Desktop.Monitor(" + mode + ") returns valid bounds");
+            }
+
+            // Toggle minimize helper semantics.
+            IntPtr h1 = new IntPtr(101), h2 = new IntPtr(102);
+            Assert(Actions.ShouldToggleMinimize(true, h1, IntPtr.Zero, h1, false), "toggle minimizes foreground window");
+            Assert(Actions.ShouldToggleMinimize(true, h1, h2, h2, false), "toggle minimizes owner when popup is foreground");
+            Assert(!Actions.ShouldToggleMinimize(false, h1, IntPtr.Zero, h1, false), "disabled toggle never minimizes");
+            Assert(!Actions.ShouldToggleMinimize(true, h1, IntPtr.Zero, h1, true), "already minimized never toggles");
+            Assert(!Actions.ShouldToggleMinimize(true, h1, IntPtr.Zero, h2, false), "non-foreground window restores instead of minimizing");
+        }
+        static void TestScriptsAndCombosExecution()
+        {
+            string dir = Path.GetFullPath("build/script-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                // Validation checks.
+                Assert(Actions.ValidateTarget(new Entry { Kind = "script", Target = "   " }) != null, "empty script rejected");
+                Assert(Actions.ValidateTarget(new Entry { Kind = "script", Target = "echo hi", ScriptShell = "bash" }) != null, "invalid shell rejected");
+                Assert(Actions.ValidateTarget(new Entry { Kind = "script", Target = "echo hi", WorkingDir = Path.Combine(dir, "nope") }) != null, "missing WorkingDir rejected");
+                Assert(Actions.ValidateTarget(new Entry { Kind = "script", Target = "echo hi", ScriptShell = "powershell", WorkingDir = dir }) == null, "valid ps script");
+                Assert(Actions.ValidateTarget(new Entry { Kind = "script", Target = "echo hi", ScriptShell = "cmd", WorkingDir = dir }) == null, "valid cmd script");
+                Assert(Actions.ValidateTarget(new Entry { Kind = "combo", Target = "" }) != null, "empty combo target rejected");
+
+                // Real silent PowerShell script execution (Unicode path + spaces + quotes).
+                string spaced = Path.Combine(dir, "脚本 目录");
+                Directory.CreateDirectory(spaced);
+                string psMarker = Path.Combine(spaced, "ps.marker");
+                string cmdMarker = Path.Combine(spaced, "cmd.marker");
+                string comboMarker1 = Path.Combine(spaced, "combo1.marker");
+                string comboMarker2 = Path.Combine(spaced, "combo2.marker");
+
+                var lib = Library.Starter();
+                string g0 = lib.Groups[0].Id;
+                var psEntry = new Entry {
+                    Id = "ps1", Group = g0, Name = "PS脚本", Kind = "script", Code = "WDDW",
+                    ScriptShell = "powershell", Silent = true, WorkingDir = spaced,
+                    Target = "Set-Content -LiteralPath '" + psMarker.Replace("'", "''") + "' -Value (Get-Location).Path -Encoding UTF8"
+                };
+                var cmdEntry = new Entry {
+                    Id = "cmd1", Group = g0, Name = "CMD脚本", Kind = "script", Code = "WDDA",
+                    ScriptShell = "cmd", Silent = true, WorkingDir = spaced,
+                    Target = "echo cmd_ok> \"" + cmdMarker + "\""
+                };
+                var step1 = new Entry {
+                    Id = "cs1", Group = g0, Name = "组合步1", Kind = "script", Code = "WDDS",
+                    ScriptShell = "powershell", Silent = true,
+                    Target = "Set-Content -LiteralPath '" + comboMarker1.Replace("'", "''") + "' -Value '1' -Encoding UTF8"
+                };
+                var step2 = new Entry {
+                    Id = "cs2", Group = g0, Name = "组合步2", Kind = "script", Code = "WDDD",
+                    ScriptShell = "powershell", Silent = true,
+                    Target = "Set-Content -LiteralPath '" + comboMarker2.Replace("'", "''") + "' -Value '2' -Encoding UTF8"
+                };
+                var inner = new Entry {
+                    Id = "ci", Group = g0, Name = "内层组合", Kind = "combo", Code = "WDAS",
+                    Target = Rules.FormatComboSteps(new[] { step1.Id, step2.Id })
+                };
+                var outer = new Entry {
+                    Id = "co", Group = g0, Name = "外层组合", Kind = "combo", Code = "WDAA",
+                    Target = inner.Id
+                };
+                lib.Entries.AddRange(new[] { psEntry, cmdEntry, step1, step2, inner, outer });
+                Assert(Actions.ValidateTarget(outer, lib) == null, "nested combo validates against library");
+                Assert(UI.EntryIcon(psEntry, 24) != null && UI.EntryIcon(outer, 24) != null, "EntryIcon renders script and combo glyphs");
+                Assert(Actions.Description(psEntry).StartsWith("PowerShell") && Actions.Description(outer).Contains("1 步"), "Actions.Description handles script and combo");
+
+                string err = null;
+                Assert(Actions.Run(psEntry, lib, s => err = s) && err == null, "silent PowerShell script accepted");
+                Assert(Actions.Run(cmdEntry, lib, s => err = s) && err == null, "silent CMD script accepted");
+                Assert(Actions.Run(outer, lib, s => err = s) && err == null, "nested combo accepted");
+                for (int i = 0; i < 120 && !(File.Exists(psMarker) && File.Exists(cmdMarker) && File.Exists(comboMarker1) && File.Exists(comboMarker2)); i++)
+                    Pump(50);
+                Assert(err == null && File.Exists(psMarker) && File.ReadAllText(psMarker).Trim() == spaced,
+                    "silent PowerShell script ran in WorkingDir with Unicode path");
+                Assert(File.Exists(cmdMarker) && File.ReadAllText(cmdMarker).Trim() == "cmd_ok",
+                    "silent CMD script ran with quoted Unicode path");
+                Assert(File.Exists(comboMarker1) && File.Exists(comboMarker2),
+                    "nested combo executed both silent scripts sequentially");
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+                catch (IOException) { }
+            }
         }
         static void TestLaunch()
         {
@@ -1568,11 +2075,12 @@ namespace HD2Call
                 }
                 else
                 {
-                    TestCalls();TestRepeatSuppression();TestRepeatSuppressionRecovery();TestRepeatGapAfterTimeout();
+                    TestCalls();TestDirectionModes();TestRepeatSuppression();TestRepeatSuppressionRecovery();TestRepeatGapAfterTimeout();
                     TestLostKeyUp();TestKeyEventTimeout();
                     TestOverlappingHoldTriggers();TestInputFlags();TestAltGr();
-                    TestRules();TestRecovery();TestLegacyColor();TestIndex();TestSuffixSuggestions();TestDirectionQueries();TestTwoStages();
-                    TestLaunch();TestStartupAndLaunchToast();TestIconCache();TestIconCacheLimit();TestViews();
+                    TestRules();TestV140ModelAndStore();TestCombosAndReorder();TestProcessPauseAndMonitors();
+                    TestRecovery();TestLegacyColor();TestIndex();TestSuffixSuggestions();TestDirectionQueries();TestTwoStages();
+                    TestLaunch();TestScriptsAndCombosExecution();TestStartupAndLaunchToast();TestIconCache();TestIconCacheLimit();TestViews();
                 }
                 Console.WriteLine("PASS: "+count+" checks");return 0;
             }
